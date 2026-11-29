@@ -757,7 +757,7 @@ class _AppMixIn(AbstractShell):
     def app_stop_all(self, excludes=[]):
         """ Stop all third party applications
         Args:
-            excludes (list): apps that do now want to kill
+            excludes (list): apps that do not want to kill
 
         Returns:
             a list of killed apps
