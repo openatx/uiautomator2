@@ -6,6 +6,11 @@ format:
 test:
 	poetry run pytest -v mobile_tests/
 
+# Device API tests against the in-process fake device (tests/mockdevice.py).
+# `make cov` also picks them up because they live under tests/.
+mocktest:
+	poetry run pytest -v tests/test_mock_device.py
+
 covtest:
 	poetry run coverage run -m pytest -v demo_tests tests
 	poetry run coverage html --include 'uiautomator2/**'
