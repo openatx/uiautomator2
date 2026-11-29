@@ -163,6 +163,29 @@ def test_Selector(app, jsonrpc: JSONRPCProxy):
     assert jsonrpc.count(Selector(className='android.widget.EditText')) == 3
 
 
+def test_child_selector_respects_instance(app, jsonrpc: JSONRPCProxy):
+    """instance(n) must pick one node, not every node after it (#262).
+
+    "Result" is a grandchild of the third EditText. Asking for it below the
+    first EditText has to be false even though both EditTexts share a class.
+    """
+    first_edit = Selector(className='android.widget.EditText', instance=0)
+    assert jsonrpc.waitForExists(first_edit.child(text='Enter first number'), 10000) == True
+    # make sure the third EditText (the sibling that owns "Result") is rendered
+    # before asserting that the first one does not contain it
+    assert jsonrpc.waitForExists(Selector(text='Result'), 10000) == True
+
+    # child() mutates the selector and returns it, build a fresh one per query
+    first_edit = Selector(className='android.widget.EditText', instance=0)
+    assert jsonrpc.exist(first_edit.child(text='Result')) == False
+
+
+def test_instance_selector_does_not_match_missing_instance(app, jsonrpc: JSONRPCProxy):
+    # only one "Result" label exists, so instance 1 must not match anything
+    assert jsonrpc.waitForExists(Selector(text='Result', instance=0), 10000) == True
+    assert jsonrpc.exist(Selector(text='Result', instance=1)) == False
+
+
 def test_objInfo(app, jsonrpc: JSONRPCProxy):
     # ObjInfo objInfo(Selector obj)
     jsonrpc.waitForExists(add1, 10000)
