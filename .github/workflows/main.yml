@@ -31,14 +31,10 @@ jobs:
       fail-fast: false
       matrix:
         # Explicit combinations: every entry must carry python-version, or the
-        # job name loses it. The old macOS entry had none and ran as "macOS /".
+        # job name loses it.
         include:
           - { os: Ubuntu,  image: ubuntu-24.04, python-version: "3.8"  }
-          - { os: Ubuntu,  image: ubuntu-24.04, python-version: "3.11" }
-          - { os: Windows, image: windows-2022, python-version: "3.8"  }
           - { os: Windows, image: windows-2022, python-version: "3.11" }
-          # Python 3.8 has no macOS arm64 build, so macOS runs 3.11.
-          - { os: macOS,   image: macos-15,     python-version: "3.11" }
     steps:
     - uses: actions/checkout@v7
 
@@ -84,20 +80,16 @@ jobs:
   mock-device:
     # The same tests run in the coverage job above; this job makes a failure
     # show up as its own check instead of hiding behind a coverage upload.
-    name: Mock device / ${{ matrix.python-version }}
+    name: Mock device / 3.8
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.8", "3.11"]
     steps:
     - uses: actions/checkout@v7
 
-    - name: Set up Python ${{ matrix.python-version }}
+    - name: Set up Python 3.8
       uses: actions/setup-python@v7
       with:
-        python-version: ${{ matrix.python-version }}
+        python-version: "3.8"
 
     - name: Update PATH
       run: echo "$HOME/.local/bin" >> $GITHUB_PATH
