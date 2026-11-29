@@ -349,6 +349,11 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
                     return
                 time.sleep(.5)
 
+    def http_get(self, path: str, timeout: float = 10) -> HTTPResponse:
+        """GET a non-JSON-RPC endpoint, e.g. /screenshot/0 which returns a PNG"""
+        return _http_request(self._dev, self._device_server_port, "GET", path,
+                             timeout=timeout, print_request=self._debug)
+
     def jsonrpc_call(self, method: str, params: Any = None, timeout: float = 10) -> Any:
         """Send jsonrpc call to uiautomator2 server"""
         try:

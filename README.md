@@ -501,8 +501,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     # tune the JPEG quality (1-100) to trade file size for fidelity
     d.screenshot("small.jpg", quality=50)
 
-    # quality=None skips JPEG compression: the PNG is read through adb, so
-    # pixel colors stay exact (slower). Save as .png, a .jpg save compresses again.
+    # quality=None asks the uiautomator server for a PNG instead of a JPEG, so
+    # pixel colors stay exact. Save as .png, a .jpg save compresses again.
     image = d.screenshot(quality=None)
     image.save("lossless.png")
     ```
