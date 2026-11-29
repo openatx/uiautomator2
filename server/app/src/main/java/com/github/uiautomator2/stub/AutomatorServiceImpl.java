@@ -861,10 +861,11 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean exist(Selector obj) {
-        if (obj.getChildOrSibling().length == 0 && (obj.getMask() & Selector.MASK_INDEX) == 0) {
+        if (obj.getChildOrSibling().length == 0
+                && (obj.getMask() & (Selector.MASK_INDEX | Selector.MASK_INSTANCE)) == 0) {
             return device.findObject(obj.toBySelector()) != null;
         }
-        // BySelector is missing the conversion for the index.
+        // BySelector is missing the conversion for index and instance.
         // UiSelector is fine
         // see
         // https://developer.android.com/reference/androidx/test/uiautomator/BySelector

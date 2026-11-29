@@ -817,29 +817,22 @@ public class UiSelector {
     }
 
     private boolean matchOrUpdateInstance() {
-        int currentSelectorCounter = 0;
-        int currentSelectorInstance = 0;
-
-        // matched attributes - now check for matching instance number
-        if (mSelectorAttributes.indexOfKey(UiSelector.SELECTOR_INSTANCE) >= 0) {
-            currentSelectorInstance =
-                    (Integer) mSelectorAttributes.get(UiSelector.SELECTOR_INSTANCE);
-        }
-
-        // instance is required. Add count if not already counting
-        if (mSelectorAttributes.indexOfKey(UiSelector.SELECTOR_COUNT) >= 0) {
-            currentSelectorCounter = (Integer) mSelectorAttributes.get(UiSelector.SELECTOR_COUNT);
-        }
-
-        // Verify
-        if (currentSelectorInstance == currentSelectorCounter) {
+        // A selector without instance(n) does not restrict matching; counting
+        // only matters when an instance was requested.
+        if (mSelectorAttributes.indexOfKey(UiSelector.SELECTOR_INSTANCE) < 0) {
             return true;
         }
-        // Update count
-        if (currentSelectorInstance > currentSelectorCounter) {
-            mSelectorAttributes.put(UiSelector.SELECTOR_COUNT, ++currentSelectorCounter);
-        }
-        return false;
+
+        // instance(n) selects exactly the nth matching node, so count every
+        // candidate that passed the other criteria. The previous version kept
+        // returning true once the counter reached the requested instance,
+        // which made a chained selector match every later candidate as well:
+        // d(className="EditText")[0].child(text="X") also matched X below a
+        // sibling EditText (issue #262).
+        int instance = getInt(UiSelector.SELECTOR_INSTANCE);
+        int count = getInt(UiSelector.SELECTOR_COUNT);
+        mSelectorAttributes.put(UiSelector.SELECTOR_COUNT, count + 1);
+        return count == instance;
     }
 
     /**
