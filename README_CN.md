@@ -16,6 +16,8 @@
 
 简单来说就是把Android自动化的能力通过HTTP接口的方式暴露给Python使用。这种设计使得Python端的代码编写更加简单直观。
 
+> 手机端的 APK 同样开源，源码已经并入本仓库的 [`server/`](server/) 目录（历史提交仍保留在已归档的 <https://github.com/openatx/android-uiautomator-server-jar>）。
+
 > 还在用2.x.x版本的用户，可以先看一下[2to3](docs/2to3.md) 再决定是否要升级3.x.x （强烈建议升级）
 
 ## 交流群
