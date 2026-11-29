@@ -96,6 +96,12 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+
+    testOptions {
+        // android.util.Log is a stub in local unit tests; the server logs every
+        // request, so let the stubs return defaults instead of throwing
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -118,6 +124,11 @@ dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.5.3'
 
     // test
+    testImplementation 'junit:junit:4.12'
+    // jsonrpc4j references the servlet API in its servlet entry point; the
+    // device runtime has no servlet classes and never calls it, the JVM unit
+    // tests still need the class to load
+    testImplementation 'javax.servlet:javax.servlet-api:3.1.0'
     androidTestImplementation 'androidx.test:runner:1.3.0'
     androidTestImplementation 'androidx.test:rules:1.3.0'
     androidTestImplementation 'androidx.core:core:1.3.0'

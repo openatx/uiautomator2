@@ -71,6 +71,12 @@ curl -X POST -d '{"jsonrpc": "2.0", "id": "1f0f2655716023254ed2b57ba4198815", "m
  'naturalOrientation': True}
 ```
 
+HTTP 层的单元测试直接在 JVM 上运行，不需要设备或模拟器：
+
+```sh
+./gradlew test
+```
+
 ## JSON-RPC 测试工具
 
 交互式 JSON-RPC 方法测试脚本，用于快速调试和验证各个 RPC 方法。
