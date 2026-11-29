@@ -54,6 +54,7 @@ def test_dump_hierarchy_records_arguments(d, fake):
     xml = d.dump_hierarchy()
     assert xml.startswith("<?xml")
     assert 'text="Settings"' in xml
+    assert 'editable="true"' in xml
     assert fake.last_rpc("dumpWindowHierarchy") == [False, 50]
 
     pretty = d.dump_hierarchy(compressed=True, pretty=True)
@@ -63,6 +64,15 @@ def test_dump_hierarchy_records_arguments(d, fake):
 
     d.dump_hierarchy(max_depth=3, root_in_active=True)
     assert fake.last_rpc("dumpWindowHierarchy") == [False, 3, True]
+
+
+def test_editable_property(d, fake):
+    edit = d(className="android.widget.EditText")
+    assert edit.info["editable"] is True
+    assert fake.last_rpc("objInfo")[0]["className"] == "android.widget.EditText"
+
+    assert d(text="Settings").info["editable"] is False
+    assert d(text="Settings").info_list()[0]["editable"] is False
 
 
 def test_screenshot_and_element_crop(d, fake, tmp_path):

@@ -716,6 +716,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
         "focused": false,
         "focusable": true,
         "clickable": true,
+        "editable": false,
         "childCount": 0,
         "longClickable": true,
         "visibleBounds": {

@@ -714,6 +714,20 @@ public class UiObject {
     }
 
     /**
+     * Checks if the UI element's <code>editable</code> property is currently true.
+     *
+     * @return true if it is else false
+     * @throws UiObjectNotFoundException
+     */
+    public boolean isEditable() throws UiObjectNotFoundException {
+        AccessibilityNodeInfo node = findAccessibilityNodeInfo(mConfig.getWaitForSelectorTimeout());
+        if(node == null) {
+            throw new UiObjectNotFoundException(mUiSelector.toString());
+        }
+        return node.isEditable();
+    }
+
+    /**
      * Check if the UI element's <code>focused</code> property is currently true
      *
      * @return true if it is else false
