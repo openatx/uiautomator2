@@ -21,35 +21,42 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub.watcher;
+package com.github.uiautomator2.stub.watcher;
 
-import androidx.test.uiautomator.UiObject;
+import androidx.test.InstrumentationRegistry;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObjectNotFoundException;
 import androidx.test.uiautomator.UiSelector;
-import androidx.test.uiautomator.UiWatcher;
+
+import com.github.uiautomator2.stub.Log;
+
+//import com.github.uiautomator.stub.Log;
 
 /**
  * Created with IntelliJ IDEA.
  * User: xiaocong@gmail.com
  * Date: 8/21/13
- * Time: 1:57 PM
+ * Time: 4:18 PM
  * To change this template use File | Settings | File Templates.
  */
-public abstract class SelectorWatcher implements UiWatcher {
-    private UiSelector[] conditions = null;
+public class ClickUiObjectWatcher extends SelectorWatcher {
 
-    public SelectorWatcher(UiSelector[] conditions) {
-        this.conditions = conditions;
+    private UiSelector target = null;
+
+    public ClickUiObjectWatcher(UiSelector[] conditions, UiSelector target) {
+        super(conditions);
+        this.target = target;
     }
 
     @Override
-    public boolean checkForCondition() {
-        for (UiSelector s : conditions) {
-            UiObject obj = new UiObject(s);
-            if (!obj.exists()) return false;
+    public void action() {
+        Log.d("ClickUiObjectWatcher triggered!");
+        if (target != null) {
+            try {
+                UiDevice.getInstance(null).findObject(target).click();
+            } catch (UiObjectNotFoundException e) {
+                Log.d(e.getMessage());
+            }
         }
-        action();
-        return true;
     }
-
-    public abstract void action();
 }

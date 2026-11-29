@@ -21,7 +21,7 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
 import android.annotation.SuppressLint;
 import android.app.Instrumentation;
@@ -67,10 +67,10 @@ import androidx.test.uiautomator.UiScrollable;
 import androidx.test.uiautomator.UiSelector;
 import androidx.test.uiautomator.Until;
 
-import com.wetest.uia2.Ln;
-import com.wetest.uia2.exceptions.NotImplementedException;
-import com.wetest.uia2.stub.watcher.ClickUiObjectWatcher;
-import com.wetest.uia2.stub.watcher.PressKeysWatcher;
+import com.github.uiautomator2.Ln;
+import com.github.uiautomator2.exceptions.NotImplementedException;
+import com.github.uiautomator2.stub.watcher.ClickUiObjectWatcher;
+import com.github.uiautomator2.stub.watcher.PressKeysWatcher;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;

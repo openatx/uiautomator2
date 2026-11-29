@@ -21,64 +21,25 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
-/**
- * Created with IntelliJ IDEA.
- * User: xiaocong@gmail.com
- * Date: 8/13/13
- * Time: 10:13 AM
- * To change this template use File | Settings | File Templates.
- */
-public class Rect {
-    private int _top;
-    private int _bottom;
-    private int _left;
-    private int _right;
+public class Log {
+    public static final String TAG = "UIAutomatorStub";
 
-    public static Rect from(android.graphics.Rect r) {
-        Rect rect = new Rect();
-        rect._top = r.top;
-        rect._bottom = r.bottom;
-        rect._left = r.left;
-        rect._right = r.right;
-
-        return rect;
+    public static void d(String msg) {
+        android.util.Log.d(TAG, msg);
     }
 
-    public int getTop() {
-        return _top;
+    public static void i(String msg) {
+        android.util.Log.i(TAG, msg);
     }
 
-    public void setTop(int top) {
-        this._top = top;
+    public static void e(String msg) {
+        android.util.Log.e(TAG, msg);
     }
 
-    public int getBottom() {
-        return _bottom;
-    }
-
-    public void setBottom(int bottom) {
-        this._bottom = bottom;
-    }
-
-    public int getLeft() {
-        return _left;
-    }
-
-    public void setLeft(int left) {
-        this._left = left;
-    }
-
-    public int getRight() {
-        return _right;
-    }
-
-    public void setRight(int right) {
-        this._right = right;
-    }
-
-    public android.graphics.Rect toRect() {
-        return new android.graphics.Rect(_left, _top, _right, _bottom);
+    public static void e(String msg, Exception e) {
+        android.util.Log.e(TAG, msg);
+        e.printStackTrace();
     }
 }

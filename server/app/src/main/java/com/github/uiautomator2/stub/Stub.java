@@ -21,7 +21,7 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
 import android.app.Instrumentation;
 import android.content.Context;

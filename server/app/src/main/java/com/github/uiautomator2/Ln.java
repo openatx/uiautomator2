@@ -1,4 +1,4 @@
-package com.wetest.uia2;
+package com.github.uiautomator2;
 
 import android.util.Log;
 

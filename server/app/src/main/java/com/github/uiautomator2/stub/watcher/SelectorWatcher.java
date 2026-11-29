@@ -21,36 +21,35 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub.watcher;
+
+import androidx.test.uiautomator.UiObject;
+import androidx.test.uiautomator.UiSelector;
+import androidx.test.uiautomator.UiWatcher;
 
 /**
  * Created with IntelliJ IDEA.
  * User: xiaocong@gmail.com
- * Date: 8/13/13
- * Time: 10:11 AM
+ * Date: 8/21/13
+ * Time: 1:57 PM
  * To change this template use File | Settings | File Templates.
  */
-public class Point {
-    private int _x;
-    private int _y;
+public abstract class SelectorWatcher implements UiWatcher {
+    private UiSelector[] conditions = null;
 
-    public int getX() {
-        return _x;
+    public SelectorWatcher(UiSelector[] conditions) {
+        this.conditions = conditions;
     }
 
-    public void setX(int x) {
-        this._x = x;
+    @Override
+    public boolean checkForCondition() {
+        for (UiSelector s : conditions) {
+            UiObject obj = new UiObject(s);
+            if (!obj.exists()) return false;
+        }
+        action();
+        return true;
     }
 
-    public int getY() {
-        return _y;
-    }
-
-    public void setY(int y) {
-        this._y = y;
-    }
-
-    public android.graphics.Point toPoint() {
-        return new android.graphics.Point(_x, _y);
-    }
+    public abstract void action();
 }

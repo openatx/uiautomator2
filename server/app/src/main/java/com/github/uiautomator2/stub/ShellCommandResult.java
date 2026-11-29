@@ -1,4 +1,4 @@
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
 public class ShellCommandResult {
     public String stdout;

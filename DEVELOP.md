@@ -57,7 +57,7 @@ Rules that keep releases sane:
   published apk. `make build` then packages `uiautomator2/assets/u2.apk`, which
   `sync.sh` leaves untouched.
 - After changing a jsonrpc method in
-  `server/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java`, sync
+  `server/app/src/main/java/com/github/uiautomator2/stub/AutomatorService.java`, sync
   `server/tools/methods.json` with the `skills/sync-methods` skill.
 
 ```

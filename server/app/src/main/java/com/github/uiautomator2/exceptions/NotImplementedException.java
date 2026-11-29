@@ -21,25 +21,23 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.exceptions;
 
-public class Log {
-    public static final String TAG = "UIAutomatorStub";
+import android.os.Build;
 
-    public static void d(String msg) {
-        android.util.Log.d(TAG, msg);
+/**
+ * Created with IntelliJ IDEA.
+ * User: xiaocong@gmail.com
+ * Date: 8/13/13
+ * Time: 10:45 AM
+ * To change this template use File | Settings | File Templates.
+ */
+public class NotImplementedException extends Exception {
+    public NotImplementedException() {
+        super("This method is not yet implemented in API level " + Build.VERSION.SDK_INT + ".");
     }
 
-    public static void i(String msg) {
-        android.util.Log.i(TAG, msg);
-    }
-
-    public static void e(String msg) {
-        android.util.Log.e(TAG, msg);
-    }
-
-    public static void e(String msg, Exception e) {
-        android.util.Log.e(TAG, msg);
-        e.printStackTrace();
+    public NotImplementedException(String method) {
+        super(method + " is not yet implemented in API level " + Build.VERSION.SDK_INT + ".");
     }
 }

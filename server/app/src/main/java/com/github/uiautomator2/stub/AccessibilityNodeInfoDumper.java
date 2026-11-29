@@ -1,4 +1,4 @@
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
 import android.annotation.TargetApi;
 import android.app.UiAutomation;
