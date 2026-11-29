@@ -10,7 +10,7 @@ description: |-
 
 ## 目标
 
-读取 `server/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java`，解析出所有 JSON-RPC 方法定义，
+读取 `server/app/src/main/java/com/github/uiautomator2/stub/AutomatorService.java`，解析出所有 JSON-RPC 方法定义，
 写入 `server/tools/methods.json`。
 
 **原则**：不需要写任何 Python/脚本解析器，你作为 AI 直接阅读理解 Java 源码，提取信息，手写 JSON。
@@ -20,7 +20,7 @@ description: |-
 ## 1. 读取源文件
 
 ```bash
-server/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
+server/app/src/main/java/com/github/uiautomator2/stub/AutomatorService.java
 ```
 
 跳过文件开头的 license 注释和 package/import 声明，从 `public interface AutomatorService {` 开始解析。

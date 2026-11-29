@@ -3,6 +3,7 @@
 
 import contextlib
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -12,6 +13,8 @@ from uiautomator2.core import DEFAULT_APK_PATH, BasicUiautomatorServer, get_apk_
 
 DEVICE_DIR_MODE = 0o040755
 DEVICE_FILE_MODE = 0o100644
+
+SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 
 
 def file_info(mode: int, size: int, path: str) -> FileInfo:
@@ -147,3 +150,31 @@ class TestLaunchUiautomator:
         cmd = mock_dev.shell.call_args[0][0]
         assert "CLASSPATH='/data/local/tmp/u2 dir/u2.apk'" in cmd
         assert "-p 9009" in cmd
+
+
+class TestDeviceServerPackage:
+    """The client starts the server class by name, the sources must match"""
+
+    def test_launch_class_exists_in_server_sources(self):
+        mock_dev = Mock()
+        mock_dev.shell.return_value = Mock()
+        launch_uiautomator(mock_dev, 9008)
+        cmd = mock_dev.shell.call_args[0][0]
+        class_name = cmd.split("app_process / ")[1].split(" -p ")[0]
+        package, _, cls = class_name.rpartition(".")
+        assert package and cls, class_name
+
+        source = SERVER_DIR / "app/src/main/java" / package.replace(".", "/") / (cls + ".java")
+        assert source.is_file(), "%s does not exist, update core.launch_uiautomator" % source
+        assert "package %s;" % package in source.read_text()
+
+    def test_no_legacy_wetest_package(self):
+        """com.wetest.uia2 was renamed to com.github.uiautomator2, keep it that way"""
+        offenders = [
+            str(path.relative_to(SERVER_DIR))
+            for path in SERVER_DIR.rglob("*")
+            if path.suffix in (".java", ".gradle", ".xml")
+            and "com.wetest" in path.read_text(errors="ignore")
+        ]
+        assert offenders == []
+

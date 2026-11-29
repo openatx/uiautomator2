@@ -1,7 +1,7 @@
 apply plugin: 'com.android.library'
 
 android {
-    namespace 'com.wetest.uicore'
+    namespace 'com.github.uiautomator2.uicore'
     compileSdk 34
 
     defaultConfig {

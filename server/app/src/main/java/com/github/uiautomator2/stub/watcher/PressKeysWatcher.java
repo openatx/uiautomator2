@@ -21,7 +21,7 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub.watcher;
+package com.github.uiautomator2.stub.watcher;
 
 import android.os.RemoteException;
 import android.view.KeyEvent;
@@ -30,7 +30,7 @@ import androidx.test.InstrumentationRegistry;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiSelector;
 
-import com.wetest.uia2.stub.Log;
+import com.github.uiautomator2.stub.Log;
 
 //import com.github.uiautomator.stub.Log;
 

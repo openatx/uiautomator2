@@ -21,14 +21,14 @@
  * OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.wetest.uia2.stub;
+package com.github.uiautomator2.stub;
 
 import android.os.RemoteException;
 
 import androidx.test.uiautomator.UiObjectNotFoundException;
 
 //import com.github.uiautomator.exceptions.NotImplementedException;
-import com.wetest.uia2.exceptions.NotImplementedException;
+import com.github.uiautomator2.exceptions.NotImplementedException;
 import com.googlecode.jsonrpc4j.JsonRpcError;
 import com.googlecode.jsonrpc4j.JsonRpcErrors;
 

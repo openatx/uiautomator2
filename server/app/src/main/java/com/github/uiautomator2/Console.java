@@ -8,10 +8,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.genymobile.scrcpy.Workarounds;
 import com.googlecode.jsonrpc4j.ErrorResolver;
 import com.googlecode.jsonrpc4j.JsonRpcServer;
-import com.wetest.uia2.Ln;
-import com.wetest.uia2.stub.AutomatorHttpServer;
-import com.wetest.uia2.stub.AutomatorService;
-import com.wetest.uia2.stub.AutomatorServiceImpl;
+import com.github.uiautomator2.Ln;
+import com.github.uiautomator2.stub.AutomatorHttpServer;
+import com.github.uiautomator2.stub.AutomatorService;
+import com.github.uiautomator2.stub.AutomatorServiceImpl;
 
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.DefaultParser;
