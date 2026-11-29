@@ -8,6 +8,12 @@ from uiautomator2._proto import SCROLL_STEPS
 from uiautomator2.exceptions import HTTPError, UiObjectNotFoundError
 from uiautomator2.utils import Exists, intersect
 
+# Stand-in for a failed optional scroll search. The text is very unlikely to
+# exist and the instance stays inside the Java int range the device expects, so
+# a UiObject built from it never matches a real node.
+_MISSING_TEXT = "__uiautomator2_not_found__"
+_MISSING_INSTANCE = 2**31 - 1
+
 
 class Selector(dict):
     """The class is to build parameters for UiSelector passed to Android device.
@@ -168,6 +174,9 @@ class UiObject(object):
         self.session = session
         self.selector = selector
         self.jsonrpc = session.jsonrpc
+        # Set by an optional scroll search that already failed: .exists can
+        # answer without another lookup on the sentinel selector.
+        self._exists_override = None
 
     @property
     def wait_timeout(self):
@@ -428,11 +437,24 @@ class UiObject(object):
 
     child_selector, from_parent = child, sibling
 
+    @classmethod
+    def _not_found(cls, session):
+        obj = cls(session,
+                  Selector(text=_MISSING_TEXT, instance=_MISSING_INSTANCE))
+        obj._exists_override = False
+        return obj
+
     def child_by_text(self, txt, **kwargs):
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
-            name = self.jsonrpc.childByText(self.selector, Selector(**kwargs),
-                                            txt, allow_scroll_search)
+            try:
+                name = self.jsonrpc.childByText(self.selector,
+                                                Selector(**kwargs), txt,
+                                                allow_scroll_search)
+            except UiObjectNotFoundError:
+                if not allow_scroll_search:
+                    raise
+                return self._not_found(self.session)
         else:
             name = self.jsonrpc.childByText(self.selector, Selector(**kwargs),
                                             txt)
@@ -442,9 +464,14 @@ class UiObject(object):
         # need test
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
-            name = self.jsonrpc.childByDescription(self.selector,
-                                                   Selector(**kwargs), txt,
-                                                   allow_scroll_search)
+            try:
+                name = self.jsonrpc.childByDescription(self.selector,
+                                                       Selector(**kwargs), txt,
+                                                       allow_scroll_search)
+            except UiObjectNotFoundError:
+                if not allow_scroll_search:
+                    raise
+                return self._not_found(self.session)
         else:
             name = self.jsonrpc.childByDescription(self.selector,
                                                    Selector(**kwargs), txt)

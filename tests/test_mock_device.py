@@ -116,6 +116,16 @@ def test_missing_element_info_raises(d):
         d(text="Missing").info
 
 
+def test_child_by_text_scroll_search_missing_exists_is_false(d):
+    parent = d(resourceId="android:id/content")
+
+    child = parent.child_by_text("Missing", allow_scroll_search=True)
+    assert not child.exists
+    assert child.wait(timeout=0) is False
+
+    assert parent.child_by_text("Settings", allow_scroll_search=True).exists
+
+
 def test_exists_timeout_sends_milliseconds(d, fake):
     started = time.monotonic()
     assert d(text="Missing").exists(timeout=0.1) is False
