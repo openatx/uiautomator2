@@ -297,7 +297,8 @@ class UiObject(object):
         Wait until UI Element exists or gone
 
         Args:
-            timeout (float): wait element timeout
+            timeout (float): wait element timeout. None uses the device
+                wait_timeout, 0 checks once without waiting
 
         Example:
             d(text="Clock").wait()
@@ -328,12 +329,14 @@ class UiObject(object):
     def wait_gone(self, timeout=None):
         """ wait until ui gone
         Args:
-            timeout (float): wait element gone timeout
+            timeout (float): wait element gone timeout. None uses the device
+                wait_timeout, 0 checks once without waiting
 
         Returns:
             bool if element gone
         """
-        timeout = timeout or self.wait_timeout
+        if timeout is None:
+            timeout = self.wait_timeout
         return self.wait(exists=False, timeout=timeout)
 
     def must_wait(self, exists=True, timeout=None):

@@ -132,6 +132,33 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
+### u2.apk Location on Device
+
+The device side server `u2.apk` is pushed to `/data/local/tmp/u2.apk` and
+launched with `CLASSPATH=/data/local/tmp/u2.apk`. On some devices that path is
+a directory (left over by another tool or by a failed push), which used to make
+adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
+`Push not complete, expect pushed ...`. A directory found at the apk path is now
+removed before pushing.
+
+If your device scans `/data/local/tmp` (risk-control software), or if that
+directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
+environment variable. The whole path is the apk file itself; its parent
+directory is created on the device when missing:
+
+```sh
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
+```
+
+```python
+import uiautomator2 as u2
+d = u2.connect() # pushes u2.apk to U2_APK_PATH and uses it as CLASSPATH
+```
+
+The value is read when the device connection is created, and the same path is
+used for the push and for the launch command. Note that a directory sitting at
+the apk path is deleted recursively, so keep other files out of it.
+
 ## Operating Elements with XPath
 
 What is XPath:

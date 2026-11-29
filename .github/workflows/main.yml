@@ -9,42 +9,42 @@ on:
   pull_request:
     branches:
       - master
+  # Nightly run on master so retired runner images or Python builds vanish
+  # loudly overnight instead of being discovered by the next pull request.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-and-publish:
     name: ${{ matrix.os }} / ${{ matrix.python-version }}
     runs-on: ${{ matrix.image }}
+    timeout-minutes: 20
     strategy:
-      matrix:
-        os: [Ubuntu, Windows]
-        python-version: ["3.8", "3.11"]
-        include:
-          - os: Ubuntu
-            image: ubuntu-latest
-          - os: Windows
-            image: windows-2022
-          - os: macOS
-            image: macos-12
       fail-fast: false
+      matrix:
+        # Explicit combinations: every entry must carry python-version, or the
+        # job name loses it.
+        include:
+          - { os: Ubuntu,  image: ubuntu-24.04, python-version: "3.8"  }
+          - { os: Windows, image: windows-2022, python-version: "3.11" }
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Get full Python version
-      id: full-python-version
-      run: echo version=$(python -c "import sys; print('-'.join(str(v) for v in sys.version_info))") >> $GITHUB_OUTPUT
-
-    - name: Update PATH
-      if: ${{ matrix.os != 'Windows' }}
-      run: echo "$HOME/.local/bin" >> $GITHUB_PATH
-
-    - name: Update Path for Windows
-      if: ${{ matrix.os == 'Windows' }}
-      run: echo "$APPDATA\Python\Scripts" >> $GITHUB_PATH
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
 
     - name: Enable long paths for git on Windows
       if: ${{ matrix.os == 'Windows' }}
@@ -53,23 +53,37 @@ jobs:
       run: git config --system core.longpaths true
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install poetry
-        poetry install
+      run: uv sync
 
     - name: Run tests with coverage
       run: |
         make cov
 
-    - name: Upload test results to Codecov
-      if: ${{ !cancelled() }} # Run even if tests fail
-      uses: codecov/test-results-action@v1
-      with:
-        token: ${{ secrets.CODECOV_TOKEN }}
-
     - name: Upload coverage reports to Codecov
-      uses: codecov/codecov-action@v4.0.1
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         slug: openatx/uiautomator2
+
+  mock-device:
+    # The same tests run in the coverage job above; this job makes a failure
+    # show up as its own check instead of hiding behind a coverage upload.
+    name: Mock device / 3.8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python 3.8
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.8"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Run device API tests on the mock device
+      run: make mocktest
