@@ -80,3 +80,33 @@ jobs:
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         slug: openatx/uiautomator2
+
+  mock-device:
+    # The same tests run in the coverage job above; this job makes a failure
+    # show up as its own check instead of hiding behind a coverage upload.
+    name: Mock device / ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.11"]
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Update PATH
+      run: echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install poetry
+        poetry install
+
+    - name: Run device API tests on the mock device
+      run: make mocktest
