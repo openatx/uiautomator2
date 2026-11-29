@@ -10,14 +10,13 @@ import re
 import time
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, List, Optional, Union
 
 import adbutils
 from retry import retry
 
 from uiautomator2.abstract import AbstractShell
-from uiautomator2.exceptions import AdbBroadcastError, DeviceError, InputIMEError
+from uiautomator2.exceptions import AdbBroadcastError, InputIMEError
 from uiautomator2.utils import deprecated, with_package_resource
 from uiautomator2.version import __u2_version__
 
