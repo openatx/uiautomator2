@@ -51,6 +51,7 @@ public class ObjInfo {
 		this._childCount = obj.getChildCount();
 		this._clickable = obj.isClickable();
 		this._contentDescription = obj.getContentDescription();
+		this._editable = obj.isEditable();
 		this._enabled = obj.isEnabled();
 		this._focusable = obj.isFocusable();
 		this._focused = obj.isFocused();
@@ -70,6 +71,7 @@ public class ObjInfo {
 		this._childCount = obj.getChildCount();
 		this._clickable = obj.isClickable();
 		this._contentDescription = obj.getContentDescription();
+		this._editable = obj.isEditable();
 		this._enabled = obj.isEnabled();
 		this._focusable = obj.isFocusable();
 		this._focused = obj.isFocused();
@@ -93,6 +95,7 @@ public class ObjInfo {
 	private boolean _checkable;
 	private boolean _checked;
 	private boolean _clickable;
+	private boolean _editable;
 	private boolean _enabled;
 	private boolean _focusable;
 	private boolean _focused;
@@ -179,6 +182,14 @@ public class ObjInfo {
 
 	public void setClickable(boolean clickable) {
 		this._clickable = clickable;
+	}
+
+	public boolean isEditable() {
+		return _editable;
+	}
+
+	public void setEditable(boolean editable) {
+		this._editable = editable;
 	}
 
 	public boolean isEnabled() {

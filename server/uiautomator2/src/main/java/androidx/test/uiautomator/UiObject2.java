@@ -446,6 +446,15 @@ public class UiObject2 implements Searchable {
     }
 
     /**
+     * Returns {@code true} if this object is editable.
+     *
+     * @see AccessibilityNodeInfo#isEditable()
+     */
+    public boolean isEditable() {
+        return getAccessibilityNodeInfo().isEditable();
+    }
+
+    /**
      * Returns {@code true} if this object is enabled.
      *
      * @see TextView#isEnabled()

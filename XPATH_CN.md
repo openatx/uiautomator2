@@ -173,6 +173,7 @@ print(el.info)
  'scrollable': 'false',
  'longClickable': 'false',
  'password': 'false',
+ 'editable': 'false',
  'selected': 'false',
  'visibleToUser': 'true',
  'childCount': 0,

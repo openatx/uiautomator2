@@ -83,6 +83,7 @@ class AccessibilityNodeInfoDumper {
         serializer.attribute("", "scrollable", Boolean.toString(node.isScrollable()));
         serializer.attribute("", "long-clickable", Boolean.toString(node.isLongClickable()));
         serializer.attribute("", "password", Boolean.toString(node.isPassword()));
+        serializer.attribute("", "editable", Boolean.toString(node.isEditable()));
         serializer.attribute("", "selected", Boolean.toString(node.isSelected()));
         serializer.attribute("", "visible-to-user", Boolean.toString(node.isVisibleToUser()));
         serializer.attribute("", "bounds", AccessibilityNodeInfoHelper.getVisibleBoundsInScreen(

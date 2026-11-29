@@ -680,7 +680,7 @@ class XMLElement(object):
         for k, v in dict(self.attrib).items():
             if k in ("bounds", "class", "package", "content-desc"):
                 continue
-            if k in ("checkable", "checked", "clickable", "enabled", "focusable", "focused", "scrollable",
+            if k in ("checkable", "checked", "clickable", "editable", "enabled", "focusable", "focused", "scrollable",
                      "long-clickable", "password", "selected", "visible-to-user"):
                 ret[convert_to_camel_case(k)] = v == "true"
             elif k == "index":
