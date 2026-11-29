@@ -1,8 +1,8 @@
 # coding: utf-8
 #
 
-# version managed by uv-dynamic-versioning (see pyproject.toml); the version
-# derived from the git tag ends up in the installed distribution metadata.
+# version managed by hatch-vcs (see pyproject.toml); the version derived from
+# the git tag ends up in the installed distribution metadata.
 import importlib.metadata
 
 try:

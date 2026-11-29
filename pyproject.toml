@@ -33,20 +33,19 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling", "uv-dynamic-versioning"]
+# hatch-vcs (setuptools-scm) is used instead of uv-dynamic-versioning because
+# its build requirements install on Python 3.8: uv-dynamic-versioning needs
+# >=3.10, which made `uv sync` unsatisfiable on the 3.8 CI legs.
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
-source = "uv-dynamic-versioning"
+source = "vcs"
 
-[tool.uv-dynamic-versioning] # 根据 tag 来动态配置版本号
-vcs = "git"
-style = "pep440"
-# Tags in this repo are lightweight and have no `v` prefix. `git describe`
-# alone ignores lightweight tags, so read them through `tag-branch`; `HEAD`
-# also works on the detached checkout a release workflow uses.
-pattern = "default-unprefixed"
-tag-branch = "HEAD"
+[tool.hatch.version.raw-options]
+# Tags are unprefixed (3.7.1) and lightweight; setuptools-scm reads both.
+# post-release keeps the 3.7.1.post12 style version between tags.
+version_scheme = "post-release"
 
 [tool.hatch.build.targets.wheel]
 packages = ["uiautomator2"]
