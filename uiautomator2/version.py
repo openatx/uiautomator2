@@ -11,9 +11,10 @@ except importlib.metadata.PackageNotFoundError:  # bare source checkout, not ins
     __version__ = '0.0.0'
 
 
-# device side server apk version, sync.sh should also be updated
-# see release note for details <https://github.com/openatx/android-uiautomator-server-jar/releases>
-__u2_version__ = '0.5.0'
+# device side server apk version, keep in sync with server/VERSION
+# (tests/test_version.py checks it), see release note for details
+# <https://github.com/openatx/uiautomator2/releases/tag/u2-0.5.1>
+__u2_version__ = '0.5.1'
 
 # Kept for backwards compatibility: third-party tools still import this name.
 __apk_version__ = __u2_version__
