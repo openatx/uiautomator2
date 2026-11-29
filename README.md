@@ -490,7 +490,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     d.screenshot("home.jpg")
 
     # get PIL.Image formatted images. Naturally, you need Pillow installed first
-    image = d.screenshot() # default format="pillow"
+    image = d.screenshot() # default format="pillow", JPEG quality=80
     image.save("home.jpg") # or home.png. Currently, only png and jpg are supported
 
     # get OpenCV formatted images. Naturally, you need numpy and cv2 installed first
@@ -498,10 +498,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     image = d.screenshot(format='opencv')
     cv2.imwrite('home.jpg', image)
 
-    # get raw jpeg data
-    imagebin = d.screenshot(format='raw')
-    with open("some.jpg", "wb") as f:
-        f.write(imagebin)
+    # tune the JPEG quality (1-100) to trade file size for fidelity
+    d.screenshot("small.jpg", quality=50)
+
+    # quality=None skips JPEG compression: the PNG is read through adb, so
+    # pixel colors stay exact (slower). Save as .png, a .jpg save compresses again.
+    image = d.screenshot(quality=None)
+    image.save("lossless.png")
     ```
 
 * Dump UI hierarchy

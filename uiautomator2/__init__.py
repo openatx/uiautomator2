@@ -68,7 +68,7 @@ class _Device(_BaseClient):
         w, h = self._dev.window_size()
         return w, h
 
-    def screenshot(self, filename: Optional[str] = None, format="pillow", display_id: Optional[int] = None):
+    def screenshot(self, filename: Optional[str] = None, format="pillow", display_id: Optional[int] = None, quality: Optional[int] = 80):
         """
         Take screenshot of device
 
@@ -79,14 +79,22 @@ class _Device(_BaseClient):
             filename (str): saved filename, if filename is set then return None
             format (str): used when filename is empty. one of ["pillow", "opencv"]
             display_id (int): use specific display if device has multiple screen
+            quality (int): JPEG quality (1-100) for the device-side screenshot,
+                defaults to 80. Pass None to skip JPEG compression and capture a
+                lossless PNG through adb: slower, but pixel colors stay exact.
+                When quality is None save as .png, a .jpg save compresses again.
 
         Examples:
             screenshot("saved.jpg")
             screenshot().save("saved.png")
+            screenshot(quality=None).save("lossless.png")  # no JPEG artifacts
             cv2.imwrite('saved.jpg', screenshot(format='opencv'))
         """
-        if display_id is None:
-            base64_data = self.jsonrpc.takeScreenshot(1, 80)
+        if quality is not None and not 1 <= quality <= 100:
+            raise ValueError(f"quality must be between 1 and 100, or None for lossless: {quality!r}")
+
+        if display_id is None and quality is not None:
+            base64_data = self.jsonrpc.takeScreenshot(1, quality)
             # takeScreenshot may return None
             if base64_data:
                 jpg_raw = base64.b64decode(base64_data)
