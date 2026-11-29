@@ -4,7 +4,7 @@ format:
 	uv run isort . -m HANGING_INDENT -l 120
 
 test:
-	uv run pytest -v mobile_tests/
+	uv run pytest -v e2e_tests/
 
 # Device API tests against the in-process fake device (tests/mockdevice.py).
 # `make cov` also picks them up because they live under tests/.

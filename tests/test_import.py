@@ -7,6 +7,12 @@
 import uiautomator2 as u2
 
 
+def test_legacy_apk_version_alias():
+    from uiautomator2.version import __apk_version__, __u2_version__
+
+    assert __apk_version__ == __u2_version__
+
+
 def test_import():
     u2.Device
     u2.connect

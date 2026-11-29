@@ -37,18 +37,21 @@ from PIL import Image
 import uiautomator2
 from uiautomator2.core import DEFAULT_SERVER_PORT
 from uiautomator2.exceptions import AdbShellError
+from uiautomator2.version import __u2_version__
 
 logger = logging.getLogger(__name__)
 
 MOCK_SERIAL = "emulator-mock"
 PACKAGE = "com.example.mock"
 MAIN_ACTIVITY = ".MainActivity"
-IME_ID = "com.github.uiautomator/.AdbKeyboard"
+U2_PACKAGE = "com.github.uiautomator2"
+IME_ID = U2_PACKAGE + "/.AdbKeyboard"
 SCREEN_SIZE = (1080, 1920)
 
 # The asset is downloaded by `make sync` and not committed; the fake device
-# already has a jar, so the tests only need *some* local file with its size.
-MOCK_JAR = b"mock u2.jar"
+# already has the server package, so the tests only need *some* local file
+# with its size.
+MOCK_APK = b"mock u2.apk"
 
 
 def _bounds(x1: int, y1: int, x2: int, y2: int) -> str:
@@ -243,8 +246,8 @@ class MockSync(object):
         self._device = device
 
     def stat(self, path: str) -> FileInfo:
-        if Path(path).name == "u2.jar":
-            return FileInfo(mode=stat.S_IFREG | 0o644, size=self._device.jar_size,
+        if Path(path).name == "u2.apk":
+            return FileInfo(mode=stat.S_IFREG | 0o644, size=self._device.apk_size,
                             mtime=datetime.datetime.now(), path=path)
         if path in self._device.files:
             data = self._device.files[path]
@@ -290,7 +293,9 @@ class MockAdbDevice(AdbDevice):
         self._sync = MockSync(self)
         self._server = MockU2Server(self)
         self._server.start()
-        self.jar_size = len(MOCK_JAR)
+        self.apk_size = len(MOCK_APK)
+        # the bundled u2.apk provides the IME, so the fake reports it installed
+        self.uiautomator_version = __u2_version__
         self.props = {
             "ro.serialno": serial,
             "ro.build.version.sdk": "34",
@@ -352,9 +357,14 @@ class MockAdbDevice(AdbDevice):
     def install(self, path_or_url, nolaunch: bool = False, uninstall: bool = False,
                 silent: bool = False, callback=None, flags=None):
         self.packages.append(PACKAGE)
+        if Path(str(path_or_url)).name == "u2.apk":
+            # the only apk the library installs is the bundled u2.apk
+            self.uiautomator_version = __u2_version__
         return True
 
     def uninstall(self, pkg_name: str):
+        if pkg_name == U2_PACKAGE:
+            self.uiautomator_version = None
         if pkg_name in self.packages:
             self.packages.remove(pkg_name)
         self.running.pop(pkg_name, None)
@@ -528,6 +538,16 @@ class MockAdbDevice(AdbDevice):
             ) % (package, package, activity, pid, package)
         if args[:1] == ["package"]:
             package = args[1]
+            if package == U2_PACKAGE:
+                if self.uiautomator_version is None:
+                    return ""
+                return (
+                    "Packages:\n"
+                    "  Package [%s] (abc):\n"
+                    "    versionName=%s\n"
+                    "    versionCode=42\n"
+                    "    pkgFlags=[ DEBUGGABLE HAS_CODE ]\n"
+                ) % (package, self.uiautomator_version)
             if package not in self.packages:
                 return ""
             return (
@@ -735,14 +755,19 @@ def mock_device(serial: str = MOCK_SERIAL, port: int = DEFAULT_SERVER_PORT,
                 packages: Sequence[str] = (PACKAGE,)):
     """Build a real ``uiautomator2.Device`` backed by the fake device."""
     device = MockAdbDevice(serial=serial, packages=packages)
-    jar_dir = tempfile.TemporaryDirectory()
-    jar_path = Path(jar_dir.name) / "u2.jar"
-    jar_path.write_bytes(MOCK_JAR)
-    device.jar_size = jar_path.stat().st_size
+    apk_dir = tempfile.TemporaryDirectory()
+    apk_path = Path(apk_dir.name) / "u2.apk"
+    apk_path.write_bytes(MOCK_APK)
+    device.apk_size = apk_path.stat().st_size
 
-    patcher = mock.patch("uiautomator2.core.with_package_resource",
-                         lambda name: contextlib.nullcontext(jar_path))
-    patcher.start()
+    patchers = [
+        mock.patch("uiautomator2.core.with_package_resource",
+                   lambda name: contextlib.nullcontext(apk_path)),
+        mock.patch("uiautomator2._input.with_package_resource",
+                   lambda name: contextlib.nullcontext(apk_path)),
+    ]
+    for patcher in patchers:
+        patcher.start()
     try:
         d = uiautomator2.Device(device, port=port)
         try:
@@ -750,6 +775,7 @@ def mock_device(serial: str = MOCK_SERIAL, port: int = DEFAULT_SERVER_PORT,
         finally:
             d.stop_uiautomator(wait=False)
     finally:
-        patcher.stop()
+        for patcher in patchers:
+            patcher.stop()
         device.close()
-        jar_dir.cleanup()
+        apk_dir.cleanup()

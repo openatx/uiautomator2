@@ -24,7 +24,7 @@
 - Discord: <https://discord.gg/PbJhnZJKDd>
 
 # 依赖
-- Android版本 4.4+
+- Android版本 5.0+
 - Python 3.8+
 
 # 安装
@@ -126,28 +126,28 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
-### u2.jar 在设备上的位置
+### u2.apk 在设备上的位置
 
-`u2.jar` 默认推送到 `/data/local/tmp/u2.jar`，启动命令使用
-`CLASSPATH=/data/local/tmp/u2.jar`。部分设备上这个路径是一个目录（其他工具
+设备端 server `u2.apk` 默认推送到 `/data/local/tmp/u2.apk`，启动命令使用
+`CLASSPATH=/data/local/tmp/u2.apk`。部分设备上这个路径是一个目录（其他工具
 或之前推送失败留下的），此时 adb push 会把文件写到
-`/data/local/tmp/u2.jar/u2.jar`，并报 `Push not complete, expect pushed ...`。
+`/data/local/tmp/u2.apk/u2.apk`，并报 `Push not complete, expect pushed ...`。
 现在推送前如果发现该路径是目录，会先删除它。
 
 如果设备上的风控软件会扫描 `/data/local/tmp`，或者该目录不可写，可以通过
-环境变量 `U2_JAR_PATH` 指定新的 jar 位置。整个值就是 jar 文件本身，父目录
+环境变量 `U2_APK_PATH` 指定新的 apk 位置。整个值就是 apk 文件本身，父目录
 不存在时会自动创建：
 
 ```sh
-export U2_JAR_PATH=/data/local/tmp/u2dir/u2.jar
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
 ```
 
 ```python
 import uiautomator2 as u2
-d = u2.connect() # u2.jar 会推送到 U2_JAR_PATH，并用它作为 CLASSPATH
+d = u2.connect() # u2.apk 会推送到 U2_APK_PATH，并用它作为 CLASSPATH
 ```
 
-该值在创建设备连接时读取，推送和启动使用同一个路径。注意：若 jar 路径上
+该值在创建设备连接时读取，推送和启动使用同一个路径。注意：若 apk 路径上
 存在目录，会被递归删除，请不要在该目录里存放其他文件。
 
 ## 通过XPath操作元素
@@ -305,7 +305,7 @@ print(d.wlan_ip)
     d.set_clipboard('hello-world', 'label')
 
     # 获取剪贴板
-    # 依赖输入法(com.github.uiautomator/.AdbKeyboard)
+    # 依赖输入法(com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -852,7 +852,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 
 ### 输入法
 
-> 输入法APK: https://github.com/openatx/android-uiautomator-server/releases
+> 输入法（`com.github.uiautomator2/.AdbKeyboard`）已内置在 `u2.apk` 中，`uiautomator2 init` 或 `d.set_input_ime()` 会自动安装，无需另外安装输入法 APK。
 
 ```python
 d.send_keys("你好123abcEFG")
@@ -866,7 +866,7 @@ d.send_action() # 根据输入框的需求，自动执行回车、搜索等指�
 d.hide_keyboard() # 隐藏输入法
 ```
 
-输入法send_keys的时候，优先使用剪贴板进行输入。如果剪贴板接口无法使用，会安装辅助输入法进行输入。
+输入法send_keys的时候，优先使用剪贴板进行输入。如果剪贴板接口无法使用，会安装 `u2.apk` 内置的输入法进行输入。
 
 
 ```python

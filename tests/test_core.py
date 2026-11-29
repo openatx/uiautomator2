@@ -6,6 +6,7 @@ import socket
 import struct
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
@@ -25,6 +26,9 @@ def mock_server():
         server = BasicUiautomatorServer(None, DEFAULT_SERVER_PORT)
         server._dev = mock_dev
         server._device_server_port = DEFAULT_SERVER_PORT
+        server._apk_path = "/data/local/tmp/u2.apk"
+        # the device has no file yet, so the directory/size checks see a miss
+        mock_dev.sync.stat.return_value = FileInfo(mode=0, size=0, mtime=None, path=server._apk_path)
         yield server, mock_dev
 
 
@@ -34,37 +38,65 @@ class TestCheckDeviceFileSize:
     def test_same_size(self, mock_server, tmp_path):
         """Test when the remote file has the same size as the local one"""
         server, mock_dev = mock_server
-        local_file = tmp_path / "u2.jar"
+        local_file = tmp_path / "u2.apk"
         local_file.write_bytes(b"test content")
         mock_dev.sync.stat.return_value = FileInfo(
-            mode=0o100644, size=len(b"test content"), mtime=datetime.now(), path="/data/local/tmp/u2.jar")
+            mode=0o100644, size=len(b"test content"), mtime=datetime.now(), path="/data/local/tmp/u2.apk")
 
-        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.jar") is True
-        mock_dev.sync.stat.assert_called_once_with("/data/local/tmp/u2.jar")
+        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.apk") is True
+        mock_dev.sync.stat.assert_called_once_with("/data/local/tmp/u2.apk")
         # no shell command should be used anymore
         mock_dev.shell.assert_not_called()
 
     def test_size_mismatch(self, mock_server, tmp_path):
         """Test when the remote file has a different size"""
         server, mock_dev = mock_server
-        local_file = tmp_path / "u2.jar"
+        local_file = tmp_path / "u2.apk"
         local_file.write_bytes(b"test content")
         mock_dev.sync.stat.return_value = FileInfo(
-            mode=0o100644, size=1, mtime=datetime.now(), path="/data/local/tmp/u2.jar")
+            mode=0o100644, size=1, mtime=datetime.now(), path="/data/local/tmp/u2.apk")
 
-        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.jar") is False
+        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.apk") is False
         mock_dev.shell.assert_not_called()
 
     def test_file_not_exists(self, mock_server, tmp_path):
         """Test when the remote file does not exist (adbutils reports mtime None)"""
         server, mock_dev = mock_server
-        local_file = tmp_path / "u2.jar"
+        local_file = tmp_path / "u2.apk"
         local_file.write_bytes(b"test content")
         mock_dev.sync.stat.return_value = FileInfo(
-            mode=0, size=0, mtime=None, path="/data/local/tmp/u2.jar")
+            mode=0, size=0, mtime=None, path="/data/local/tmp/u2.apk")
 
-        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.jar") is False
+        assert server._check_device_file_size(local_file, "/data/local/tmp/u2.apk") is False
         mock_dev.shell.assert_not_called()
+
+
+@contextmanager
+def fake_u2_apk_resource(name):
+    assert name == "assets/u2.apk"
+    yield "/tmp/u2.apk"
+
+
+class TestSetupApk:
+    """Test pushing the device side u2.apk"""
+
+    def test_push_when_not_up_to_date(self, mock_server):
+        server, mock_dev = mock_server
+
+        with patch("uiautomator2.core.with_package_resource", fake_u2_apk_resource), \
+                patch.object(server, "_check_device_file_size", return_value=False):
+            server._setup_apk()
+
+        mock_dev.sync.push.assert_called_once_with("/tmp/u2.apk", "/data/local/tmp/u2.apk", check=True)
+
+    def test_skip_push_when_size_matches(self, mock_server):
+        server, mock_dev = mock_server
+
+        with patch("uiautomator2.core.with_package_resource", fake_u2_apk_resource), \
+                patch.object(server, "_check_device_file_size", return_value=True):
+            server._setup_apk()
+
+        mock_dev.sync.push.assert_not_called()
 
 
 class FakeU2Handler(BaseHTTPRequestHandler):

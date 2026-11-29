@@ -275,7 +275,7 @@ def test_input_ime_send_keys(d, fake):
     assert fake.broadcasts[-1][0] == "ADB_KEYBOARD_HIDE"
 
     d.set_input_ime(False)
-    assert ["ime", "disable", "com.github.uiautomator/.AdbKeyboard"] in fake.shell_calls
+    assert ["ime", "disable", "com.github.uiautomator2/.AdbKeyboard"] in fake.shell_calls
 
 
 def test_edit_text(d, fake):

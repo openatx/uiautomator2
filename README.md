@@ -22,10 +22,10 @@ This framework mainly consists of two parts:
 
 Simply put, it exposes Android automation capabilities to Python through HTTP interfaces. This design makes Python-side code writing simpler and more intuitive.
 
-> The Device Side run with a jar file which is also open source. see <https://github.com/openatx/android-uiautomator-server-jar>
+> The Device Side runs with an APK which is also open source. see <https://github.com/openatx/android-uiautomator-server-jar>
 
 # Dependencies
-- Android version 4.4+
+- Android version 5.0+
 - Python 3.8+
 
 # Installation
@@ -132,32 +132,32 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
-### u2.jar Location on Device
+### u2.apk Location on Device
 
-`u2.jar` is pushed to `/data/local/tmp/u2.jar` and launched with
-`CLASSPATH=/data/local/tmp/u2.jar`. On some devices that path is a directory
-(left over by another tool or by a failed push), which used to make adb push
-write `/data/local/tmp/u2.jar/u2.jar` and fail with
-`Push not complete, expect pushed ...`. A directory found at the jar path is now
+The device side server `u2.apk` is pushed to `/data/local/tmp/u2.apk` and
+launched with `CLASSPATH=/data/local/tmp/u2.apk`. On some devices that path is
+a directory (left over by another tool or by a failed push), which used to make
+adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
+`Push not complete, expect pushed ...`. A directory found at the apk path is now
 removed before pushing.
 
 If your device scans `/data/local/tmp` (risk-control software), or if that
-directory is read-only, point uiautomator2 somewhere else with the `U2_JAR_PATH`
-environment variable. The whole path is the jar file itself; its parent
+directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
+environment variable. The whole path is the apk file itself; its parent
 directory is created on the device when missing:
 
 ```sh
-export U2_JAR_PATH=/data/local/tmp/u2dir/u2.jar
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
 ```
 
 ```python
 import uiautomator2 as u2
-d = u2.connect() # pushes u2.jar to U2_JAR_PATH and uses it as CLASSPATH
+d = u2.connect() # pushes u2.apk to U2_APK_PATH and uses it as CLASSPATH
 ```
 
 The value is read when the device connection is created, and the same path is
 used for the push and for the launch command. Note that a directory sitting at
-the jar path is deleted recursively, so keep other files out of it.
+the apk path is deleted recursively, so keep other files out of it.
 
 ## Operating Elements with XPath
 
@@ -313,7 +313,7 @@ Set or get clipboard content.
     d.set_clipboard('hello-world', 'label')
 
     # Get clipboard
-    # Depends on input method (com.github.uiautomator/.AdbKeyboard)
+    # Depends on input method (com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -891,7 +891,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 
 ### Input Method (IME)
 
-> IME APK: https://github.com/openatx/android-uiautomator-server/releases (Install this for reliable text input)
+> The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
 
 ```python
 d.send_keys("Hello123abcEFG") # Send text
@@ -906,7 +906,7 @@ d.send_action()
 d.hide_keyboard() # Hide the soft keyboard
 ```
 
-When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
+When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it installs the IME bundled in `u2.apk` and uses it.
 
 ```python
 print(d.current_ime()) # Get current IME ID (package/class)
