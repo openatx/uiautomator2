@@ -9,6 +9,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import socket
 import stat
 import threading
@@ -20,7 +21,7 @@ from typing import Any, ClassVar, Dict, Optional, Tuple, Union
 import adbutils
 
 from uiautomator2.abstract import AbstractUiautomatorServer
-from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, HTTPError, \
+from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, ConnectError, HTTPError, \
     HTTPTimeoutError, LaunchUiAutomationError, RPCInvalidError, RPCStackOverflowError, RPCUnknownError, \
     UiAutomationNotConnectedError, UiObjectNotFoundError
 from uiautomator2.utils import with_package_resource
@@ -43,6 +44,55 @@ def get_apk_path() -> str:
 def check_port(port: int) -> None:
     if not 1 <= port <= 65535:
         raise ValueError(f"port must be 1-65535, got {port}")
+
+
+_RE_REMOTE_SERIAL = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
+
+
+def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
+    """Return an AdbDevice that is reachable through the current adb server.
+
+    `adb kill-server` restarts the server without the TCP devices it used to
+    know, so a cached AdbDevice fails on its next shell/sync call with
+    AdbError("device '...' not found"). Remote serials have to be connected
+    again, local ones only need to be waited for.
+
+    Args:
+        serial: device serialno, e.g. 127.0.0.1:6555 or an usb serial
+        timeout: seconds to wait for the device to come online
+
+    Returns:
+        adbutils.AdbDevice
+
+    Raises:
+        ConnectError: the device is not online within timeout
+    """
+    adb = adbutils.adb
+    # an already listed device needs no extra adb round trip, this is also the
+    # path _wait_for_device() took for a device that was online from the start
+    for d in adb.device_list():
+        if d.serial == serial:
+            return d
+
+    is_remote = _RE_REMOTE_SERIAL.match(serial) is not None
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        title = "device reconnecting" if is_remote else "wait-for-device"
+        logger.debug("%s, time left(%.1fs)", title, deadline - time.time())
+        if is_remote:
+            try:
+                adb.disconnect(serial)
+                adb.connect(serial, timeout=1)
+            except (adbutils.AdbError, adbutils.AdbTimeout) as e:
+                logger.debug("adb reconnect error: %s", str(e))
+                time.sleep(1.0)
+                continue
+        try:
+            adb.wait_for(serial, timeout=1)
+        except (adbutils.AdbError, adbutils.AdbTimeout):
+            continue
+        return adb.device(serial)
+    raise ConnectError(f"device {serial} not online")
 
 
 class MockAdbProcess:
@@ -260,13 +310,37 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             LaunchUiautomatorError: uiautomator2 server not ready
         """
         with self._lock:
-            self._setup_apk()
-            if self._process:
-                if self._process.pool() is not None:
-                    self._process = None
-            if not self._check_alive():
-                self._process = launch_uiautomator(self._dev, self._device_server_port, self._apk_path)
-                self._wait_ready()
+            try:
+                self._start_uiautomator()
+            except adbutils.AdbError as e:
+                # adb kill-server restarts the server without the device the
+                # AdbDevice was cached for, so the first sync/shell call fails.
+                # Reconnect once and retry instead of failing the whole call.
+                logger.debug("adb error, reconnecting device: %s", e)
+                self._clear_process()
+                self._dev = reconnect_device(self._dev.serial)
+                self._start_uiautomator()
+
+    def _start_uiautomator(self):
+        self._setup_apk()
+        if self._process:
+            if self._process.pool() is not None:
+                self._process = None
+        if not self._check_alive():
+            self._process = launch_uiautomator(self._dev, self._device_server_port, self._apk_path)
+            self._wait_ready()
+
+    def _clear_process(self):
+        """Drop the server process started over an adb connection that is gone"""
+        if not self._process:
+            return
+        try:
+            self._process.kill()
+        except Exception:
+            # the transport is already dead, a half closed connection must not
+            # hide the reconnect error
+            logger.debug("failed to kill stale uiautomator process", exc_info=True)
+        self._process = None
 
     def _setup_apk(self):
         target_path = self._apk_path
