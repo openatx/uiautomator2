@@ -75,6 +75,12 @@ curl -X POST -d '{"jsonrpc": "2.0", "id": "1f0f2655716023254ed2b57ba4198815", "m
  'naturalOrientation': True}
 ```
 
+The HTTP layer has JVM unit tests that need neither a device nor an emulator:
+
+```sh
+./gradlew test
+```
+
 ## JSON-RPC Test Tool
 
 Interactive JSON-RPC script for quickly debugging and verifying RPC methods.

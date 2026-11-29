@@ -34,6 +34,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -62,6 +63,62 @@ public class AutomatorHttpServer extends NanoHTTPD {
 
     public void route(String uri, JsonRpcServer rpc) {
         router.put(uri, rpc);
+    }
+
+    /**
+     * Read JSON-RPC bodies before NanoHTTPD sees them.
+     * <p>
+     * NanoHTTPD 2.3.1 copies every request body of 1KB or more to a file under
+     * {@code java.io.tmpdir}. That directory used to be {@code /tmp} on Android,
+     * which does not exist there, so the temp file could not be created and the
+     * session thread died without a response ("Remote end closed connection").
+     * The Python client escapes non-ASCII text, so ~302 Chinese characters were
+     * already enough to cross that limit (issue #1037). JSON-RPC requests are
+     * small and are parsed in memory anyway, so keep them in memory here.
+     */
+    @Override
+    public Response serve(IHTTPSession session) {
+        String uri = session.getUri();
+        if (Method.POST.equals(session.getMethod()) && router.containsKey(uri)
+                && session.getHeaders().containsKey("content-length")) {
+            try {
+                return serveJsonRpc(uri, new ByteArrayInputStream(readPostData(session)));
+            } catch (IOException | NumberFormatException e) {
+                Log.e("failed to read request body", e);
+                return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid http post data!");
+            }
+        }
+        return super.serve(session);
+    }
+
+    private byte[] readPostData(IHTTPSession session) throws IOException {
+        long remaining = Long.parseLong(session.getHeaders().get("content-length").trim());
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        InputStream in = session.getInputStream();
+        while (remaining > 0) {
+            int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+            if (read < 0) {
+                break;
+            }
+            body.write(buffer, 0, read);
+            remaining -= read;
+        }
+        return body.toByteArray();
+    }
+
+    private Response serveJsonRpc(String uri, InputStream is) {
+        JsonRpcServer jsonRpcServer = router.get(uri);
+        BufferOutputStream os = new BufferOutputStream();
+        try {
+            jsonRpcServer.handleRequest(is, os);
+            int length = os.size();
+            byte[] data = os.buffer();
+            return newFixedLengthResponse(Response.Status.OK, "application/json",
+                    new ByteArrayInputStream(data, 0, length), length);
+        } catch (IOException e) {
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Internal Server Error!!!");
+        }
     }
 
     @Override
@@ -100,25 +157,12 @@ public class AutomatorHttpServer extends NanoHTTPD {
                 return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Internal Server Error!!!");
             }
         } else if (router.containsKey(uri)) {
-            JsonRpcServer jsonRpcServer = router.get(uri);
-            ByteArrayInputStream is = null;
             if (params.get("NanoHttpd.QUERY_STRING") != null)
-                is = new ByteArrayInputStream(params.get("NanoHttpd.QUERY_STRING").getBytes());
+                return serveJsonRpc(uri, new ByteArrayInputStream(params.get("NanoHttpd.QUERY_STRING").getBytes()));
             else if (files.get("postData") != null)
-                is = new ByteArrayInputStream(files.get("postData").getBytes());
+                return serveJsonRpc(uri, new ByteArrayInputStream(files.get("postData").getBytes()));
             else
                 return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Invalid http post data!");
-            BufferOutputStream os = new BufferOutputStream();
-            try {
-                jsonRpcServer.handleRequest(is, os);
-                int length = os.size();
-                byte[] data = os.buffer();
-                os = null;
-                return newFixedLengthResponse(Response.Status.OK, "application/json",
-                        new ByteArrayInputStream(data, 0, length), length);
-            } catch (IOException e) {
-                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Internal Server Error!!!");
-            }
         } else
             return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found!!!");
     }
