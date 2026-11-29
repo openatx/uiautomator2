@@ -1,4 +1,4 @@
-.PHONY: build
+.PHONY: build server-apk server-jar
 
 format:
 	uv run isort . -m HANGING_INDENT -l 120
@@ -27,6 +27,15 @@ cov:
 
 sync:
 	cd uiautomator2/assets; ./sync.sh; cd -
+
+# Build the device side server from server/ and drop it into assets/. Needs
+# JDK 17 and the Android SDK; `make sync` downloads the published apk instead.
+server-apk:
+	cd server && ./gradlew assembleDebug
+	cp server/app/build/outputs/apk/debug/app-debug.apk uiautomator2/assets/u2.apk
+
+# Historical name of the target, the artifact is an apk since server 0.5.0.
+server-jar: server-apk
 
 build:
 	cd uiautomator2/assets; ./sync.sh; cd -

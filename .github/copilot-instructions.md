@@ -23,6 +23,13 @@ Always reference these instructions first and fallback to search or bash command
 ### Asset Synchronization (Optional)
 - `make sync` -- Download required u2.apk asset. FAILS due to network restrictions in sandboxed environment. This is EXPECTED and not required for development.
 - Asset sync downloads u2.apk from external hosts which are blocked in this environment.
+- `make sync` keeps an existing `uiautomator2/assets/u2.apk` untouched, so a locally built apk is never replaced by a download.
+
+### Device Side Server (`server/`)
+- `server/` -- gradle project of the device side apk (jsonrpc server, Console entry point, AdbKeyboard IME), merged from the archived `openatx/android-uiautomator2-server-jar`.
+- `server/VERSION` -- device side version; `uiautomator2/version.py` `__u2_version__` must match it (`tests/test_version.py`).
+- `make server-apk` -- `server/gradlew assembleDebug` and copy the apk to `uiautomator2/assets/u2.apk`. Needs JDK 17 and the Android SDK; takes minutes and is not needed for Python changes.
+- `cd server && ./gradlew lint test assembleDebug` -- what `.github/workflows/server.yml` runs, and only when `server/**` changed.
 
 ### Commands That Will Fail (Expected)
 - `make test` -- Mobile tests require Android device via ADB. Will fail with "Can't find any android device/emulator" - this is EXPECTED.
@@ -64,6 +71,7 @@ After making changes, ALWAYS run this validation sequence:
 - `.coveragerc` -- Coverage configuration
 
 ### Additional Components
+- `server/` -- device side Android project, built with gradle (see Device Side Server above)
 - `uibox/` -- Go component for Android binary tools (separate build system)
 
 ### Documentation

@@ -49,3 +49,13 @@ version_scheme = "post-release"
 
 [tool.hatch.build.targets.wheel]
 packages = ["uiautomator2"]
+
+[tool.pytest.ini_options]
+# server/ is a gradle project with its own pytest e2e suite that needs a real
+# device, it must not be picked up by a bare `pytest` at the repository root.
+# The rest mirrors pytest's defaults.
+norecursedirs = ["server", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}"]
+
+[tool.isort]
+# keep the imported Android sources as they were in the old server repository
+skip = ["server"]

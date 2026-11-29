@@ -1,0 +1,12 @@
+.gradle
+local.properties
+.DS_Store
+build
+captures
+.idea
+app/app.iml
+*.iml
+.settings/
+.project
+.venv-tests/
+.pytest_cache/

@@ -9,6 +9,7 @@ import pytest
 
 from uiautomator2._input import InputMethodMixIn
 from uiautomator2.exceptions import AdbBroadcastError
+from uiautomator2.version import __u2_version__
 
 IME_ID = 'com.github.uiautomator2/.AdbKeyboard'
 
@@ -16,7 +17,7 @@ IME_ID = 'com.github.uiautomator2/.AdbKeyboard'
 class MockInputMethodMixIn(InputMethodMixIn):
     """Mock implementation for testing"""
     
-    def __init__(self, *, ime_installed=True, ime_version='0.5.0'):
+    def __init__(self, *, ime_installed=True, ime_version=__u2_version__):
         self._adb_device = Mock()
         self._jsonrpc = Mock()
         self._broadcast_calls = []
