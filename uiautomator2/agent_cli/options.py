@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Optional, Tuple, TypeVar
 
 import click
 
+from uiautomator2._proto import Direction
 from uiautomator2.agent_cli.click_ext import ChildSelectorOption
 from uiautomator2.agent_cli.client import U2CliError
 from uiautomator2.agent_cli.output import _output_error
@@ -163,9 +164,10 @@ def _require_selector(selector: Dict[str, Any]):
 
 def _selector_option_kwargs(option: str) -> Dict[str, Any]:
     kwargs: Dict[str, Any] = {"default": None}
-    if option in ("--index", "--instance"):
+    name = option.lstrip("-").replace("-", "_")
+    if name in _INTEGER_SELECTOR_KEYS:
         kwargs["type"] = int
-    if option in ("--checkable", "--checked", "--clickable", "--scrollable", "--enabled", "--focused", "--selected"):
+    elif name in _BOOLEAN_SELECTOR_KEYS:
         kwargs["is_flag"] = True
     return kwargs
 
@@ -173,15 +175,11 @@ def _selector_option_kwargs(option: str) -> Dict[str, Any]:
 # Swipe direction helpers
 # ---------------------------------------------------------------------------
 
+# __members__ also yields the enum aliases (FORWARD/BACKWARD/HORIZ_*), which
+# plain iteration skips because they share the LEFT/RIGHT/UP/DOWN values.
 _SWIPE_DIRECTION_ALIASES = {
-    "left": "left",
-    "right": "right",
-    "up": "up",
-    "down": "down",
-    "forward": "up",
-    "backward": "down",
-    "horiz-forward": "left",
-    "horiz-backward": "right",
+    name.lower().replace("_", "-"): member.value
+    for name, member in Direction.__members__.items()
 }
 
 def _normalize_swipe_direction(value: str) -> Optional[str]:

@@ -1,10 +1,8 @@
-import logging
 import time
 import warnings
 from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
-from retry import retry
 
 from uiautomator2._proto import SCROLL_STEPS
 from uiautomator2.exceptions import HTTPError, UiObjectNotFoundError
@@ -105,6 +103,64 @@ class Selector(dict):
             self[self.__childOrSiblingSelector][-1]['instance'] = i
         else:
             self['instance'] = i
+
+
+class _ActionProxy(object):
+    """Base for ``UiObject.fling``/``UiObject.scroll``.
+
+    Attribute access selects the dimension and the action, so
+    ``d(text="x").scroll.vert.toEnd()`` reads as one expression.
+    """
+
+    def __init__(self, jsonrpc, selector):
+        self.jsonrpc = jsonrpc
+        self.selector = selector
+        self._vertical = True
+        self.action = 'forward'
+
+    def __getattr__(self, key):
+        if key in ["horiz", "horizental", "horizentally"]:
+            self._vertical = False
+            return self
+        if key in ['vert', 'vertically', 'vertical']:
+            self._vertical = True
+            return self
+        if key in ["forward", "backward", "toBeginning", "toEnd", "to"]:
+            self.action = key
+            return self
+        raise ValueError("invalid prop %s" % key)
+
+
+class _Fling(_ActionProxy):
+    def __call__(self, max_swipes=500, **kwargs):
+        if self.action == "forward":
+            return self.jsonrpc.flingForward(self.selector, self._vertical)
+        elif self.action == "backward":
+            return self.jsonrpc.flingBackward(self.selector, self._vertical)
+        elif self.action == "toBeginning":
+            return self.jsonrpc.flingToBeginning(self.selector,
+                                                 self._vertical, max_swipes)
+        elif self.action == "toEnd":
+            return self.jsonrpc.flingToEnd(self.selector, self._vertical,
+                                           max_swipes)
+
+
+class _Scroll(_ActionProxy):
+    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
+        # More steps slows the swipe and prevents contents from being flung too far
+        if self.action in ["forward", "backward"]:
+            method = self.jsonrpc.scrollForward if self.action == "forward" else self.jsonrpc.scrollBackward
+            return method(self.selector, self._vertical, steps)
+        elif self.action == "toBeginning":
+            return self.jsonrpc.scrollToBeginning(self.selector,
+                                                  self._vertical, max_swipes,
+                                                  steps)
+        elif self.action == "toEnd":
+            return self.jsonrpc.scrollToEnd(self.selector, self._vertical,
+                                            max_swipes, steps)
+        elif self.action == "to":
+            return self.jsonrpc.scrollTo(self.selector, Selector(**kwargs),
+                                         self._vertical)
 
 
 class UiObject(object):
@@ -500,41 +556,7 @@ class UiObject(object):
             dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
         """
-        jsonrpc = self.jsonrpc
-        selector = self.selector
-
-        class _Fling(object):
-            def __init__(self):
-                self._vertical = True
-                self.action = 'forward'
-
-            def __getattr__(self, key):
-                if key in ["horiz", "horizental", "horizentally"]:
-                    self._vertical = False
-                    return self
-                if key in ['vert', 'vertically', 'vertical']:
-                    self._vertical = True
-                    return self
-                if key in [
-                        "forward", "backward", "toBeginning", "toEnd", "to"
-                ]:
-                    self.action = key
-                    return self
-                raise ValueError("invalid prop %s" % key)
-
-            def __call__(self, max_swipes=500, **kwargs):
-                if self.action == "forward":
-                    return jsonrpc.flingForward(selector, self._vertical)
-                elif self.action == "backward":
-                    return jsonrpc.flingBackward(selector, self._vertical)
-                elif self.action == "toBeginning":
-                    return jsonrpc.flingToBeginning(selector, self._vertical,
-                                                    max_swipes)
-                elif self.action == "toEnd":
-                    return jsonrpc.flingToEnd(selector, self._vertical,
-                                              max_swipes)
-
-        return _Fling()
+        return _Fling(self.jsonrpc, self.selector)
 
     @property
     def scroll(self):
@@ -543,41 +565,5 @@ class UiObject(object):
             dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
         """
-        selector = self.selector
-        jsonrpc = self.jsonrpc
+        return _Scroll(self.jsonrpc, self.selector)
 
-        class _Scroll(object):
-            def __init__(self):
-                self._vertical = True
-                self.action = 'forward'
-
-            def __getattr__(self, key):
-                if key in ["horiz", "horizental", "horizentally"]:
-                    self._vertical = False
-                    return self
-                if key in ['vert', 'vertically', 'vertical']:
-                    self._vertical = True
-                    return self
-                if key in [
-                        "forward", "backward", "toBeginning", "toEnd", "to"
-                ]:
-                    self.action = key
-                    return self
-                raise ValueError("invalid prop %s" % key)
-
-            def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
-                # More steps slows the swipe and prevents contents from being flung too far
-                if self.action in ["forward", "backward"]:
-                    method = jsonrpc.scrollForward if self.action == "forward" else jsonrpc.scrollBackward
-                    return method(selector, self._vertical, steps)
-                elif self.action == "toBeginning":
-                    return jsonrpc.scrollToBeginning(selector, self._vertical,
-                                                     max_swipes, steps)
-                elif self.action == "toEnd":
-                    return jsonrpc.scrollToEnd(selector, self._vertical,
-                                               max_swipes, steps)
-                elif self.action == "to":
-                    return jsonrpc.scrollTo(selector, Selector(**kwargs),
-                                            self._vertical)
-
-        return _Scroll()

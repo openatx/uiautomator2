@@ -12,6 +12,7 @@ import pytest
 
 from uiautomator2.agent_cli import client as agent_client
 from uiautomator2.agent_cli.__main__ import main
+from uiautomator2.agent_cli.options import _SWIPE_DIRECTION_ALIASES, _normalize_swipe_direction
 from uiautomator2.agent_cli.server import DeviceRegistry, U2CliRequestHandler, hierarchy_to_text
 from uiautomator2.core import DEFAULT_SERVER_PORT
 
@@ -674,6 +675,24 @@ def test_direction_swipe_command_requests_server(capsys):
     out = capsys.readouterr().out
     assert "u2_code: d.swipe_ext('up', scale=0.8, steps=20)" in out
     assert "u2_code: d.swipe_ext('up', scale=0.9, duration=0.5)" in out
+
+
+def test_swipe_direction_aliases_cover_direction_enum():
+    expected = {
+        "left": "left",
+        "right": "right",
+        "up": "up",
+        "down": "down",
+        "forward": "up",
+        "backward": "down",
+        "horiz-forward": "left",
+        "horiz-backward": "right",
+    }
+    assert _SWIPE_DIRECTION_ALIASES == expected
+    for alias, direction in expected.items():
+        assert _normalize_swipe_direction(alias) == direction
+        assert _normalize_swipe_direction(alias.replace("-", "_")) == direction
+    assert _normalize_swipe_direction("unknown") is None
 
 
 def test_selector_commands_request_server(capsys):
