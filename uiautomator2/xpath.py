@@ -445,7 +445,8 @@ class DeviceXPathSelector(XPathSelector):
         Get first matched element
 
         Args:
-            timeout (float): max seconds to wait
+            timeout (float): max seconds to wait. None uses the device
+                wait_timeout, 0 checks once without sleeping
 
         Returns:
             XMLElement
@@ -479,7 +480,16 @@ class DeviceXPathSelector(XPathSelector):
         self._parent._d.send_keys(text)
 
     def wait(self, timeout=None) -> bool:
-        """ wait until element found """
+        """
+        Wait until element exists
+
+        Args:
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
+
+        Returns:
+            True if the element exists
+        """
         deadline = time.time() + (self._global_timeout if timeout is None else timeout)
         while True:
             if self.exists:
@@ -498,8 +508,11 @@ class DeviceXPathSelector(XPathSelector):
 
     def wait_gone(self, timeout=None) -> bool:
         """
+        Wait until element disappears
+
         Args:
-            timeout (float): seconds
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
 
         Returns:
             True if gone else False

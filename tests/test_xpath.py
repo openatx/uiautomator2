@@ -176,7 +176,10 @@ def test_xpath_waits_preserve_positive_and_default_timeouts(monkeypatch, timeout
     import uiautomator2.xpath as xpath_module
 
     device = Mock()
-    device.wait_timeout = 0.25
+    # The None case must exercise the device default; the explicit case uses a
+    # very different default so an implementation falling back to it (instead of
+    # honouring 0.25) cannot pass with the same sleep pattern.
+    device.wait_timeout = 0.25 if timeout is None else 30
     device.dump_hierarchy.return_value = mock.dump_hierarchy.return_value
 
     class Clock:
