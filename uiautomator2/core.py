@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Dict, Optional, Tuple, Union
 import adbutils
 
 from uiautomator2.abstract import AbstractUiautomatorServer
-from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, APKSignatureError, HTTPError, \
+from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, HTTPError, \
     HTTPTimeoutError, LaunchUiAutomationError, RPCInvalidError, RPCStackOverflowError, RPCUnknownError, \
     UiAutomationNotConnectedError, UiObjectNotFoundError
 from uiautomator2.utils import with_package_resource

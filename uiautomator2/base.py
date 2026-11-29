@@ -4,16 +4,16 @@ import logging
 import re
 import time
 from functools import cached_property
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 import adbutils
 
-from uiautomator2._proto import HTTP_TIMEOUT, SCROLL_STEPS, Direction
+from uiautomator2._proto import HTTP_TIMEOUT
 from uiautomator2.abstract import ShellResponse
 from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, check_port
 from uiautomator2.exceptions import *
 from uiautomator2.settings import Settings
-from uiautomator2.utils import deprecated, image_convert, list2cmdline
+from uiautomator2.utils import list2cmdline
 
 logger = logging.getLogger(__name__)
 

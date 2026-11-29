@@ -10,12 +10,12 @@ import sys
 import threading
 import typing
 import warnings
-from typing import Iterable, List, Tuple, Union
+from typing import Tuple, Union
 
 from PIL import Image
 
 from uiautomator2._proto import Direction
-from uiautomator2.exceptions import SessionBrokenError, UiObjectNotFoundError
+from uiautomator2.exceptions import SessionBrokenError
 
 
 @contextlib.contextmanager
@@ -59,49 +59,6 @@ def check_alive(fn):
     def inner(self, *args, **kwargs):
         if not self.running():
             raise SessionBrokenError(self._pkg_name)
-        return fn(self, *args, **kwargs)
-
-    return inner
-
-
-_cached_values = {}
-
-
-def cache_return(fn):
-    @functools.wraps(fn)
-    def inner(*args, **kwargs):
-        key = (fn, args, frozenset(kwargs.items()))
-        value = _cached_values.get(key)
-        if value is not None:
-            return value
-
-        _cached_values[key] = ret = fn(*args, **kwargs)
-        return ret
-
-    return inner
-
-
-def hooks_wrap(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        name = fn.__name__.lstrip('_')
-        self.server.hooks_apply("before", name, args, kwargs, None)
-        ret = fn(self, *args, **kwargs)
-        self.server.hooks_apply("after", name, args, kwargs, ret)
-
-    return inner
-
-
-# Will be removed in the future
-def wrap_wait_exists(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        timeout = kwargs.pop('timeout', self.wait_timeout)
-        if not self.wait(timeout=timeout):
-            raise UiObjectNotFoundError({
-                'code': -32002,
-                'message': self.selector.__str__()
-            })
         return fn(self, *args, **kwargs)
 
     return inner
