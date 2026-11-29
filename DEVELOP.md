@@ -4,14 +4,14 @@
 git clone https://github.com/openatx/uiautomator2
 cd uiautomator2
 
-pip install poetry
-poetry install
+pip install uv          # or: curl -LsSf https://astral.sh/uv/install.sh | sh
+uv sync                 # creates .venv/ and installs the dev dependencies
 
 # download apk to assets/
 make sync
 
 # run python shell after device or emulator connected
-poetry run uiautomator2 console
+uv run uiautomator2 console
 ```
 
 ## Tests

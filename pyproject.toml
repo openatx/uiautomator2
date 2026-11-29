@@ -1,41 +1,52 @@
-[tool.poetry]
+[project]
 name = "uiautomator2"
-version = "3.2.0"
+dynamic = ["version"]
 description = "uiautomator for android device"
-homepage = "https://github.com/openatx/uiautomator2"
-authors = ["codeskyblue <codeskyblue@gmail.com>"]
-license = "MIT"
 readme = "README.md"
-include = ["*/assets/*"]
+license = "MIT"
+authors = [{ name = "codeskyblue", email = "codeskyblue@gmail.com" }]
+requires-python = ">=3.8"
+dependencies = [
+    "requests",
+    "lxml",
+    "adbutils>=2.11.0,<3",
+    "Pillow",
+    "retry2>=0.9.5,<0.10",
+    "click",
+    "importlib-resources; python_version < '3.9'",
+]
 
-[tool.poetry.dependencies]
-python = "^3.8"
-requests = "*"
-lxml = "*"
-adbutils = ">=2.11.0,<3"
-Pillow = "*"
-retry2 = "^0.9.5"
-click = "*"
-importlib-resources = {version = "*", markers = "python_version < \"3.9\""}
+[project.urls]
+Homepage = "https://github.com/openatx/uiautomator2"
 
-[tool.poetry.group.dev.dependencies]
-pytest = "^8.1.1"
-isort = "^5.13.2"
-pytest-cov = "^4.1.0"
-ipython = "*"
-coverage = "^7.6.0"
-
-[tool.poetry.scripts]
+[project.scripts]
 uiautomator2 = "uiautomator2.__main__:main"
 u2cli = "uiautomator2.agent_cli.__main__:main"
 
-[tool.poetry-dynamic-versioning] # 根据tag来动态配置版本号
-enable = true
-pattern = "^((?P<epoch>\\d+)!)?(?P<base>\\d+(\\.\\d+)*)"
-
-[tool.poetry-dynamic-versioning.substitution]
-files = ["uiautomator2/version.py"]
+[dependency-groups]
+dev = [
+    "pytest>=8.1.1",
+    "isort>=5.13.2",
+    "pytest-cov>=4.1.0",
+    "ipython",
+    "coverage>=7.6.0",
+]
 
 [build-system]
-requires = ["poetry-core>=1.0.0", "poetry-dynamic-versioning>=1.0.0,<2.0.0"]
-build-backend = "poetry_dynamic_versioning.backend"
+requires = ["hatchling", "uv-dynamic-versioning"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning] # 根据 tag 来动态配置版本号
+vcs = "git"
+style = "pep440"
+# Tags in this repo are lightweight and have no `v` prefix. `git describe`
+# alone ignores lightweight tags, so read them through `tag-branch`; `HEAD`
+# also works on the detached checkout a release workflow uses.
+pattern = "default-unprefixed"
+tag-branch = "HEAD"
+
+[tool.hatch.build.targets.wheel]
+packages = ["uiautomator2"]
