@@ -828,7 +828,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 
 ### 输入法
 
-> 输入法APK: https://github.com/openatx/android-uiautomator-server/releases
+> 输入法（`com.github.uiautomator2/.AdbKeyboard`）已内置在 `u2.apk` 中，`uiautomator2 init` 或 `d.set_input_ime()` 会自动安装，无需另外安装输入法 APK。
 
 ```python
 d.send_keys("你好123abcEFG")
@@ -842,7 +842,7 @@ d.send_action() # 根据输入框的需求，自动执行回车、搜索等指�
 d.hide_keyboard() # 隐藏输入法
 ```
 
-输入法send_keys的时候，优先使用剪贴板进行输入。如果剪贴板接口无法使用，会安装辅助输入法进行输入。
+输入法send_keys的时候，优先使用剪贴板进行输入。如果剪贴板接口无法使用，会安装 `u2.apk` 内置的输入法进行输入。
 
 
 ```python

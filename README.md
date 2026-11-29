@@ -864,7 +864,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 
 ### Input Method (IME)
 
-> IME APK: https://github.com/openatx/android-uiautomator-server/releases (Install this for reliable text input)
+> The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
 
 ```python
 d.send_keys("Hello123abcEFG") # Send text
@@ -879,7 +879,7 @@ d.send_action()
 d.hide_keyboard() # Hide the soft keyboard
 ```
 
-When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
+When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it installs the IME bundled in `u2.apk` and uses it.
 
 ```python
 print(d.current_ime()) # Get current IME ID (package/class)

@@ -10,16 +10,20 @@ import pytest
 from uiautomator2._input import InputMethodMixIn
 from uiautomator2.exceptions import AdbBroadcastError
 
+IME_ID = 'com.github.uiautomator2/.AdbKeyboard'
+
 
 class MockInputMethodMixIn(InputMethodMixIn):
     """Mock implementation for testing"""
     
-    def __init__(self):
+    def __init__(self, *, ime_installed=True, ime_version='0.5.0'):
         self._adb_device = Mock()
         self._jsonrpc = Mock()
         self._broadcast_calls = []
         self._shell_calls = []
-        self._current_ime = 'com.github.uiautomator2/.AdbKeyboard'
+        self._ime_installed = ime_installed
+        self._current_ime = 'com.android.internal/.LatinIME'
+        self._adb_device.app_info.return_value = Mock(version_name=ime_version)
     
     @property
     def adb_device(self):
@@ -33,7 +37,14 @@ class MockInputMethodMixIn(InputMethodMixIn):
         """Mock shell method"""
         self._shell_calls.append(args)
         result = Mock()
-        result.output = self._current_ime
+        if args[:2] == ['ime', 'list']:
+            result.output = IME_ID if self._ime_installed else ''
+        elif args[:2] == ['settings', 'get']:
+            result.output = self._current_ime
+        else:
+            result.output = ''
+        if args[:2] == ['ime', 'set']:
+            self._current_ime = IME_ID
         return result
     
     def _broadcast(self, action, extras=None):
@@ -48,6 +59,37 @@ class MockInputMethodMixIn(InputMethodMixIn):
             self._mock_element = Mock()
             self._mock_element.set_text = Mock(return_value=True)
         return self._mock_element
+
+
+def test_set_input_ime_installs_missing_ime():
+    """Test that a missing IME is installed before enabling it"""
+    mock_input = MockInputMethodMixIn(ime_installed=False)
+    setup_calls = []
+
+    def fake_setup_ime():
+        setup_calls.append(True)
+        mock_input._ime_installed = True
+
+    mock_input._setup_ime = fake_setup_ime
+
+    mock_input.set_input_ime()
+
+    assert setup_calls == [True]
+    assert ['ime', 'enable', IME_ID] in mock_input._shell_calls
+    assert ['ime', 'set', IME_ID] in mock_input._shell_calls
+
+
+def test_set_input_ime_reinstalls_on_version_mismatch():
+    """Test that a stale installed APK is replaced when its version differs"""
+    mock_input = MockInputMethodMixIn(ime_version='0.4.0')
+    setup_calls = []
+
+    mock_input._setup_ime = lambda: setup_calls.append(True)
+
+    mock_input.set_input_ime()
+
+    assert setup_calls == [True]
+    assert ['ime', 'set', IME_ID] in mock_input._shell_calls
 
 
 def test_send_keys_hides_keyboard_when_using_custom_ime():

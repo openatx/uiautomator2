@@ -19,6 +19,7 @@ from retry import retry
 from uiautomator2.abstract import AbstractShell
 from uiautomator2.exceptions import AdbBroadcastError, DeviceError, InputIMEError
 from uiautomator2.utils import deprecated, with_package_resource
+from uiautomator2.version import __u2_version__
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +53,11 @@ class InputMethodMixIn(AbstractShell):
             self.shell(['ime', 'disable', self.__ime_id])
             return
         ime_list = self.__get_ime_list()
-        if self.__ime_id not in ime_list:
+        if self.__ime_id not in ime_list or self.__installed_ime_version() != __u2_version__:
             # default_input_method may keep a stale value after the apk is
             # uninstalled or upgraded, so always verify the ime is installed.
+            # The installed app provides the ADB_KEYBOARD_* broadcasts used by
+            # send_keys, reinstall it when it does not match the bundled apk.
             self._setup_ime()
             ime_list = self.__get_ime_list()
         if self.current_ime() == self.__ime_id:
@@ -68,6 +71,13 @@ class InputMethodMixIn(AbstractShell):
     
     def is_input_ime_installed(self) -> bool:
         return self.__ime_id in self.__get_ime_list()
+
+    def __installed_ime_version(self) -> Optional[str]:
+        try:
+            info = self.adb_device.app_info(self.__ime_id.split('/')[0])
+        except adbutils.AdbError:
+            return None
+        return info.version_name if info else None
         
     def _setup_ime(self):
         logger.debug("installing AdbKeyboard ime")

@@ -7,6 +7,7 @@ import socket
 import struct
 import threading
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, mock_open, patch
 
@@ -115,6 +116,34 @@ class TestCheckDeviceFileHash:
         
         # Verify the result is False (file not found on device)
         assert result is False
+
+
+@contextmanager
+def fake_u2_apk_resource(name):
+    assert name == "assets/u2.apk"
+    yield "/tmp/u2.apk"
+
+
+class TestSetupApk:
+    """Test pushing the device side u2.apk"""
+
+    def test_push_when_hash_mismatch(self, mock_server):
+        server, mock_dev = mock_server
+
+        with patch("uiautomator2.core.with_package_resource", fake_u2_apk_resource), \
+                patch.object(server, "_check_device_file_hash", return_value=False):
+            server._setup_apk()
+
+        mock_dev.sync.push.assert_called_once_with("/tmp/u2.apk", "/data/local/tmp/u2.apk", check=True)
+
+    def test_skip_push_when_hash_matches(self, mock_server):
+        server, mock_dev = mock_server
+
+        with patch("uiautomator2.core.with_package_resource", fake_u2_apk_resource), \
+                patch.object(server, "_check_device_file_hash", return_value=True):
+            server._setup_apk()
+
+        mock_dev.sync.push.assert_not_called()
 
 
 class FakeU2Handler(BaseHTTPRequestHandler):
