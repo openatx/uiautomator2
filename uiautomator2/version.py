@@ -1,8 +1,14 @@
 # coding: utf-8
 #
 
-# version managed by poetry
-__version__ = '0.0.0'
+# version managed by hatch-vcs (see pyproject.toml); the version derived from
+# the git tag ends up in the installed distribution metadata.
+import importlib.metadata
+
+try:
+    __version__ = importlib.metadata.version("uiautomator2")
+except importlib.metadata.PackageNotFoundError:  # bare source checkout, not installed
+    __version__ = '0.0.0'
 
 
 # see release note for details <https://github.com/openatx/android-uiautomator-server/releases>
