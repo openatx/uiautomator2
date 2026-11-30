@@ -588,6 +588,10 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
     )
   ```
 
+  When `allow_scroll_search=True` reaches the end without finding a match,
+  the returned object's `.exists` is `False` instead of raising
+  `UiObjectNotFoundError`.
+
   - `child_by_description` is to find children whose grandchildren have
       the specified description, other parameters being similar to `child_by_text`.
 

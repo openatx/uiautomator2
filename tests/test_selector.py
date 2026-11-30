@@ -6,6 +6,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from uiautomator2._selector import Selector, UiObject
+from uiautomator2.exceptions import UiObjectNotFoundError
 
 
 def make_ui_object(wait_timeout):
@@ -13,6 +14,13 @@ def make_ui_object(wait_timeout):
     session.wait_timeout = wait_timeout
     session.jsonrpc.waitUntilGone.return_value = True
     return UiObject(session, Selector(text="Settings")), session.jsonrpc
+
+
+def make_not_found_error():
+    return UiObjectNotFoundError({
+        "code": -32002,
+        "message": "uiautomator.UiObjectNotFoundException",
+    })
 
 
 def test_wait_gone_zero_timeout_does_not_use_device_default():
@@ -75,3 +83,50 @@ def test_action_proxy_rejects_unknown_prop():
     obj, _ = make_ui_object(20.0)
     with pytest.raises(ValueError):
         obj.fling.diagonal
+
+
+def test_child_by_text_scroll_search_missing_exists_is_false():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.childByText.side_effect = make_not_found_error()
+
+    child = obj.child_by_text("Missing", allow_scroll_search=True)
+
+    assert not child.exists
+    assert child.exists(timeout=1) is False
+    assert jsonrpc.childByText.call_args.args[3] is True
+
+
+def test_child_by_description_scroll_search_missing_exists_is_false():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.childByDescription.side_effect = make_not_found_error()
+
+    child = obj.child_by_description("Missing", allow_scroll_search=True)
+
+    assert not child.exists
+
+
+def test_child_by_text_without_scroll_search_still_raises():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.childByText.side_effect = make_not_found_error()
+
+    with pytest.raises(UiObjectNotFoundError):
+        obj.child_by_text("Missing")
+
+
+def test_child_by_text_scroll_search_disabled_still_raises():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.childByText.side_effect = make_not_found_error()
+
+    with pytest.raises(UiObjectNotFoundError):
+        obj.child_by_text("Missing", allow_scroll_search=False)
+
+
+def test_child_by_text_scroll_search_found_uses_returned_selector():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.childByText.return_value = "ui-object-handle"
+    jsonrpc.exist.return_value = True
+
+    child = obj.child_by_text("Settings", allow_scroll_search=True)
+
+    assert child.exists
+    assert child.selector == "ui-object-handle"

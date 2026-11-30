@@ -81,6 +81,9 @@ class Exists(object):
 
     def __nonzero__(self):
         """Magic method for bool(self) python2 """
+        override = getattr(self.uiobject, "_exists_override", None)
+        if override is not None:
+            return override
         return self.uiobject.jsonrpc.exist(self.uiobject.selector)
 
     def __bool__(self):
@@ -93,7 +96,7 @@ class Exists(object):
         Args:
             timeout (float): exists in seconds
         """
-        if timeout:
+        if timeout and getattr(self.uiobject, "_exists_override", None) is None:
             return self.uiobject.wait(timeout=timeout)
         return bool(self)
 
