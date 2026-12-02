@@ -425,6 +425,11 @@ class UiObject(object):
         self.must_wait(timeout=timeout)
         return self.jsonrpc.getText(self.selector)
 
+    @property
+    def text(self):
+        """Read the current element text using the default wait timeout."""
+        return self.get_text()
+
     def clear_text(self, timeout=None):
         self.must_wait(timeout=timeout)
         return self.set_text(None)

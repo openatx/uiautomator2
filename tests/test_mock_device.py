@@ -99,6 +99,7 @@ def test_selector_exists_and_info(d, fake):
 
     assert d(textContains="Sett").exists
     assert d(resourceId=PACKAGE + ":id/add").exists
+    assert d(resourceId=PACKAGE + ":id/settings").text == "Settings"
     assert d(className="android.widget.EditText", instance=0).exists
 
     info = d(text="Settings").info

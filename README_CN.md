@@ -709,7 +709,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    d(text="Settings").get_text()  # get widget text
+    d(text="Settings").text  # 获取控件文本，等同于 get_text()
     d(text="Settings").set_text("My text...")  # set the text
     d(text="Settings").clear_text()  # clear the text
     ```

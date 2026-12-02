@@ -736,7 +736,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    text_content = d(className="android.widget.EditText").get_text()  # get widget text
+    text_content = d(className="android.widget.EditText").text  # same as get_text()
     d(className="android.widget.EditText").set_text("My text...")  # set the text
     d(className="android.widget.EditText").clear_text()  # clear the text
     ```
