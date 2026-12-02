@@ -75,6 +75,17 @@ def test_editable_property(d, fake):
     assert d(text="Settings").info_list()[0]["editable"] is False
 
 
+def test_text_property(d, fake):
+    resource_id = PACKAGE + ":id/settings"
+    assert d(resourceId=resource_id).text == "Settings"
+    assert fake.last_rpc("getText")[0]["resourceId"] == resource_id
+
+    d.wait_timeout = 0
+    with pytest.raises(UiObjectNotFoundError):
+        d(text="Missing").text
+    assert fake.last_rpc("waitForExists")[1] == 0
+
+
 def test_screenshot_and_element_crop(d, fake, tmp_path):
     image = d.screenshot()
     assert isinstance(image, Image.Image)
@@ -99,7 +110,6 @@ def test_selector_exists_and_info(d, fake):
 
     assert d(textContains="Sett").exists
     assert d(resourceId=PACKAGE + ":id/add").exists
-    assert d(resourceId=PACKAGE + ":id/settings").text == "Settings"
     assert d(className="android.widget.EditText", instance=0).exists
 
     info = d(text="Settings").info
