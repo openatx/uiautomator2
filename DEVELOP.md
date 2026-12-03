@@ -59,7 +59,8 @@ Rules that keep releases sane:
 - `uiautomator2/assets/u2.apk` is gitignored, so hatchling's VCS based file
   selection drops it from the sdist and the wheel. `[tool.hatch.build] artifacts`
   in `pyproject.toml` has to list it; `tests/test_packaging.py` fails when that
-  entry disappears. Without it `pip install uiautomator2` ships a package whose
+  entry disappears and `release.yml` verifies the built sdist and wheel before
+  publishing. Without it `pip install uiautomator2` ships a package whose
   `connect()` raises `FileNotFoundError: Resource assets/u2.apk not found`.
 - After changing a jsonrpc method in
   `server/app/src/main/java/com/github/uiautomator2/stub/AutomatorService.java`, sync

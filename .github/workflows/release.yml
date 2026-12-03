@@ -106,6 +106,19 @@ jobs:
       run: |
         make build
 
+    # u2.apk is gitignored and only reaches the artifacts through the
+    # [tool.hatch.build] artifacts entry, so a broken or incomplete config
+    # would publish a package whose connect() raises FileNotFoundError. Check
+    # the real build output before it goes to PyPI.
+    - name: Verify u2.apk is packaged
+      run: |
+        set -euo pipefail
+        wheel=$(ls dist/*.whl)
+        unzip -l "$wheel" | grep -q 'uiautomator2/assets/u2.apk'
+        sdist=$(ls dist/*.tar.gz)
+        tar -tzf "$sdist" | grep -q 'uiautomator2/assets/u2.apk'
+        echo "u2.apk found in $wheel and $sdist"
+
     - name: Publish distribution 📦 to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1
       with:
