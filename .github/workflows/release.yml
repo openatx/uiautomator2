@@ -115,9 +115,11 @@ jobs:
       run: |
         set -euo pipefail
         wheel=$(ls dist/*.whl)
-        unzip -l "$wheel" | grep -q 'uiautomator2/assets/u2.apk'
         sdist=$(ls dist/*.tar.gz)
-        tar -tzf "$sdist" | grep -q 'uiautomator2/assets/u2.apk'
+        # `grep -q` exits at the first match, so the producer dies of SIGPIPE
+        # and pipefail turns that into a red step. grep without -q reads to EOF.
+        unzip -l "$wheel" | grep 'uiautomator2/assets/u2.apk' > /dev/null
+        tar -tzf "$sdist" | grep 'uiautomator2/assets/u2.apk' > /dev/null
         echo "u2.apk found in $wheel and $sdist"
 
     - name: Publish distribution 📦 to PyPI
