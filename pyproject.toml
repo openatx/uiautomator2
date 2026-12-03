@@ -30,6 +30,7 @@ dev = [
     "pytest-cov>=4.1.0",
     "ipython",
     "coverage>=7.6.0",
+    "tomli; python_version < '3.11'",
 ]
 
 [build-system]
@@ -46,6 +47,14 @@ source = "vcs"
 # Tags are unprefixed (3.7.1) and lightweight; setuptools-scm reads both.
 # post-release keeps the 3.7.1.post12 style version between tags.
 version_scheme = "post-release"
+
+[tool.hatch.build]
+# u2.apk is downloaded or built into assets/ before packaging and is
+# deliberately gitignored, so hatchling's VCS based file selection would drop
+# it from both the sdist and the wheel: a pip install then fails at connect()
+# with "Resource assets/u2.apk not found in uiautomator2 package". `artifacts`
+# adds it back even though git does not track it.
+artifacts = ["uiautomator2/assets/u2.apk"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["uiautomator2"]
