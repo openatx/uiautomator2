@@ -83,8 +83,9 @@ jobs:
       if: steps.server.outputs.changed == 'false'
       env:
         GH_TOKEN: ${{ github.token }}
-      run: gh release download "u2-${{ steps.server.outputs.version }}" --pattern u2.apk \
-             --dir uiautomator2/assets --clobber
+      run: |
+        gh release download "u2-${{ steps.server.outputs.version }}" \
+          --pattern u2.apk --dir uiautomator2/assets --clobber
 
     # The build backend (hatchling + hatch-vcs) needs Python 3.10+;
     # the package itself still supports 3.8.
