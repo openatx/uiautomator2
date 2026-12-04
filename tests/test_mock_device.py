@@ -75,6 +75,23 @@ def test_editable_property(d, fake):
     assert d(text="Settings").info_list()[0]["editable"] is False
 
 
+def test_text_property(d, fake):
+    resource_id = PACKAGE + ":id/settings"
+    # Assert the RPC as well as the value: objInfo also carries text, so only
+    # getText proves the property keeps get_text()'s request and implicit wait.
+    assert d(resourceId=resource_id).text == "Settings"
+    assert fake.last_rpc("getText")[0]["resourceId"] == resource_id
+
+    # Read-only: set_text() is the only way to change the text.
+    with pytest.raises(AttributeError):
+        d(resourceId=resource_id).text = "Changed"
+
+    d.wait_timeout = 0
+    with pytest.raises(UiObjectNotFoundError):
+        d(text="Missing").text
+    assert fake.last_rpc("waitForExists")[1] == 0
+
+
 def test_screenshot_and_element_crop(d, fake, tmp_path):
     image = d.screenshot()
     assert isinstance(image, Image.Image)
