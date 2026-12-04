@@ -9,6 +9,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import socket
 import stat
 import threading
@@ -20,30 +21,78 @@ from typing import Any, ClassVar, Dict, Optional, Tuple, Union
 import adbutils
 
 from uiautomator2.abstract import AbstractUiautomatorServer
-from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, APKSignatureError, HTTPError, \
+from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, ConnectError, HTTPError, \
     HTTPTimeoutError, LaunchUiAutomationError, RPCInvalidError, RPCStackOverflowError, RPCUnknownError, \
     UiAutomationNotConnectedError, UiObjectNotFoundError
 from uiautomator2.utils import with_package_resource
-from uiautomator2.version import __apk_version__
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SERVER_PORT = 9008
-DEFAULT_JAR_PATH = "/data/local/tmp/u2.jar"
+DEFAULT_APK_PATH = "/data/local/tmp/u2.apk"
 
 
-def get_jar_path() -> str:
-    """Path of u2.jar on the device, override with U2_JAR_PATH.
+def get_apk_path() -> str:
+    """Path of u2.apk on the device, override with U2_APK_PATH.
 
     Some devices ship risk-control software that scans /data/local/tmp, so the
-    jar can be moved elsewhere.
+    package can be moved elsewhere.
     """
-    return os.environ.get("U2_JAR_PATH") or DEFAULT_JAR_PATH
+    return os.environ.get("U2_APK_PATH") or DEFAULT_APK_PATH
 
 
 def check_port(port: int) -> None:
     if not 1 <= port <= 65535:
         raise ValueError(f"port must be 1-65535, got {port}")
+
+
+_RE_REMOTE_SERIAL = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
+
+
+def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
+    """Return an AdbDevice that is reachable through the current adb server.
+
+    `adb kill-server` restarts the server without the TCP devices it used to
+    know, so a cached AdbDevice fails on its next shell/sync call with
+    AdbError("device '...' not found"). Remote serials have to be connected
+    again, local ones only need to be waited for.
+
+    Args:
+        serial: device serialno, e.g. 127.0.0.1:6555 or an usb serial
+        timeout: seconds to wait for the device to come online
+
+    Returns:
+        adbutils.AdbDevice
+
+    Raises:
+        ConnectError: the device is not online within timeout
+    """
+    adb = adbutils.adb
+    # an already listed device needs no extra adb round trip, this is also the
+    # path _wait_for_device() took for a device that was online from the start
+    for d in adb.device_list():
+        if d.serial == serial:
+            return d
+
+    is_remote = _RE_REMOTE_SERIAL.match(serial) is not None
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        title = "device reconnecting" if is_remote else "wait-for-device"
+        logger.debug("%s, time left(%.1fs)", title, deadline - time.time())
+        if is_remote:
+            try:
+                adb.disconnect(serial)
+                adb.connect(serial, timeout=1)
+            except (adbutils.AdbError, adbutils.AdbTimeout) as e:
+                logger.debug("adb reconnect error: %s", str(e))
+                time.sleep(1.0)
+                continue
+        try:
+            adb.wait_for(serial, timeout=1)
+        except (adbutils.AdbError, adbutils.AdbTimeout):
+            continue
+        return adb.device(serial)
+    raise ConnectError(f"device {serial} not online")
 
 
 class MockAdbProcess:
@@ -83,12 +132,12 @@ class MockAdbProcess:
         self.wait()
 
 
-def launch_uiautomator(dev: adbutils.AdbDevice, port: int, jar_path: Optional[str] = None) -> MockAdbProcess:
+def launch_uiautomator(dev: adbutils.AdbDevice, port: int, apk_path: Optional[str] = None) -> MockAdbProcess:
     """Launch uiautomator2 server on device"""
-    if not jar_path:
-        jar_path = get_jar_path()
+    if not apk_path:
+        apk_path = get_apk_path()
     # single quotes keep a custom path with spaces usable by the device shell
-    command = f"CLASSPATH='{jar_path}' app_process / com.wetest.uia2.Main -p {port}"
+    command = f"CLASSPATH='{apk_path}' app_process / com.github.uiautomator2.Console -p {port}"
     logger.debug("launch uiautomator with cmd: %s", command)
     conn = dev.shell(command, stream=True)
     process = MockAdbProcess(conn)
@@ -241,7 +290,7 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
         self._process = None
         self._debug = False
         self._device_server_port = device_server_port
-        self._jar_path = get_jar_path()
+        self._apk_path = get_apk_path()
         self.start_uiautomator()
         atexit.register(self.stop_uiautomator, wait=False)
     
@@ -261,33 +310,61 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             LaunchUiautomatorError: uiautomator2 server not ready
         """
         with self._lock:
-            self._setup_jar()
-            if self._process:
-                if self._process.pool() is not None:
-                    self._process = None
-            if not self._check_alive():
-                self._process = launch_uiautomator(self._dev, self._device_server_port, self._jar_path)
-                self._wait_ready()
+            try:
+                self._start_uiautomator()
+            except adbutils.AdbError as e:
+                # adb kill-server restarts the server without the device the
+                # AdbDevice was cached for, so the first sync/shell call fails.
+                # Reconnect once and retry instead of failing the whole call.
+                logger.debug("adb error, reconnecting device: %s", e)
+                self._clear_process()
+                self._dev = reconnect_device(self._dev.serial)
+                self._start_uiautomator()
 
-    def _setup_jar(self):
-        target_path = self._jar_path
+    def _start_uiautomator(self):
+        self._setup_apk()
+        if self._process:
+            if self._process.pool() is not None:
+                self._process = None
+        if not self._check_alive():
+            self._process = launch_uiautomator(self._dev, self._device_server_port, self._apk_path)
+            self._wait_ready()
+
+    def _clear_process(self):
+        """Drop the server process started over an adb connection that is gone"""
+        if not self._process:
+            return
+        try:
+            self._process.kill()
+        except Exception:
+            # the transport is already dead, a half closed connection must not
+            # hide the reconnect error
+            logger.debug("failed to kill stale uiautomator process", exc_info=True)
+        self._process = None
+
+    def _setup_apk(self):
+        target_path = self._apk_path
         if self._dev.sync.stat(target_path).mode & stat.S_IFDIR:
-            # Some devices already have a directory at the jar path. adb push
-            # would then write <path>/u2.jar while size check and CLASSPATH
+            # Some devices already have a directory at the apk path. adb push
+            # would then write <path>/u2.apk while size check and CLASSPATH
             # still use the directory, so the server never starts.
             logger.warning("%s is a directory on device, removing it", target_path)
             self._dev.shell(["rm", "-rf", target_path])
-        with with_package_resource("assets/u2.jar") as jar_path:
-            if self._check_device_file_size(jar_path, target_path):
-                logger.debug("file u2.jar already pushed")
+        with with_package_resource("assets/u2.apk") as apk_path:
+            if self._check_device_file_size(apk_path, target_path):
+                logger.debug("file u2.apk already pushed")
             else:
-                # a custom U2_JAR_PATH may point into a directory that does
+                # a custom U2_APK_PATH may point into a directory that does
                 # not exist yet
                 parent_dir = os.path.dirname(target_path)
                 if parent_dir:
                     self._dev.shell(["mkdir", "-p", parent_dir])
-                logger.debug("push %s -> %s", jar_path, target_path)
-                self._dev.sync.push(jar_path, target_path, check=True)
+                logger.debug("push %s -> %s", apk_path, target_path)
+                self._dev.sync.push(apk_path, target_path, check=True)
+
+    def _setup_jar(self):
+        """Deprecated, use _setup_apk instead """
+        self._setup_apk()
     
     def _check_device_file_size(self, local_file: Union[str, Path], remote_file: str) -> bool:
         """ check whether remote file exists and has the same size as the local one """
@@ -348,6 +425,11 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
                 if not self._check_alive():
                     return
                 time.sleep(.5)
+
+    def http_get(self, path: str, timeout: float = 10) -> HTTPResponse:
+        """GET a non-JSON-RPC endpoint, e.g. /screenshot/0 which returns a PNG"""
+        return _http_request(self._dev, self._device_server_port, "GET", path,
+                             timeout=timeout, print_request=self._debug)
 
     def jsonrpc_call(self, method: str, params: Any = None, timeout: float = 10) -> Any:
         """Send jsonrpc call to uiautomator2 server"""

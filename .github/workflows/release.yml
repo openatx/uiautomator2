@@ -3,31 +3,124 @@ name: Release
 on:
   push:
     tags:
+      # Python releases are plain versions. The device side apk is published as
+      # the `u2-<VERSION>` release (created below), so exclude those tags here.
       - '*.*.*'
+      - '!u2-*'
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
-      contents: read
+      id-token: write   # PyPI trusted publishing
+      contents: write   # create the u2-<VERSION> release and upload u2.apk
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
+    - uses: actions/checkout@v7
       with:
-        python-version: 3.8
+        # The version comes from git tags, and the server diff needs the
+        # previous tag.
+        fetch-depth: 0
+
+    # server/ only changes when somebody touches the device side sources, and
+    # building the apk is slow, so the Android toolchain is set up on demand.
+    - name: Detect server changes
+      id: server
+      run: |
+        set -euo pipefail
+        version=$(cat server/VERSION)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        previous=$(git describe --tags --abbrev=0 --match '*.*.*' --exclude 'u2-*' HEAD^ 2>/dev/null || true)
+        if [ -z "$previous" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "no previous tag, building u2.apk $version"
+          exit 0
+        fi
+        if git diff --quiet "$previous" HEAD -- server/; then
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          echo "server/ unchanged since $previous, reusing u2-$version"
+          exit 0
+        fi
+        previous_version=$(git show "$previous:server/VERSION" 2>/dev/null || true)
+        if [ "$previous_version" = "$version" ]; then
+          echo "::error::server/ changed since $previous but server/VERSION is still $version, bump it"
+          exit 1
+        fi
+        echo "changed=true" >> "$GITHUB_OUTPUT"
+        echo "server/ changed since $previous, building u2.apk $version"
+
+    - name: Set up JDK 17
+      if: steps.server.outputs.changed == 'true'
+      uses: actions/setup-java@v4
+      with:
+        distribution: zulu
+        java-version: '17'
+        cache: gradle
+
+    - name: Build u2.apk from server/
+      if: steps.server.outputs.changed == 'true'
+      working-directory: server
+      run: |
+        chmod +x gradlew
+        ./gradlew assembleDebug
+        cp app/build/outputs/apk/debug/app-debug.apk ../uiautomator2/assets/u2.apk
+
+    - name: Publish u2.apk
+      if: steps.server.outputs.changed == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tag="u2-${{ steps.server.outputs.version }}"
+        gh release view "$tag" > /dev/null 2>&1 || \
+          gh release create "$tag" \
+            --title "u2.apk ${{ steps.server.outputs.version }}" \
+            --notes "Device side server built from server/ at ${{ github.sha }}."
+        gh release upload "$tag" uiautomator2/assets/u2.apk --clobber
+
+    # Without server changes the apk of this version is already published;
+    # fetch it so `make build` packages exactly that file.
+    - name: Fetch published u2.apk
+      if: steps.server.outputs.changed == 'false'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download "u2-${{ steps.server.outputs.version }}" \
+          --pattern u2.apk --dir uiautomator2/assets --clobber
+
+    # The build backend (hatchling + hatch-vcs) needs Python 3.10+;
+    # the package itself still supports 3.8.
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.11"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install poetry
+      run: uv sync
+
+    - name: Test before publish
+      run: make mocktest
 
     - name: Build
       run: |
         make build
+
+    # u2.apk is gitignored and only reaches the artifacts through the
+    # [tool.hatch.build] artifacts entry, so a broken or incomplete config
+    # would publish a package whose connect() raises FileNotFoundError. Check
+    # the real build output before it goes to PyPI.
+    - name: Verify u2.apk is packaged
+      run: |
+        set -euo pipefail
+        wheel=$(ls dist/*.whl)
+        sdist=$(ls dist/*.tar.gz)
+        # `grep -q` exits at the first match, so the producer dies of SIGPIPE
+        # and pipefail turns that into a red step. grep without -q reads to EOF.
+        unzip -l "$wheel" | grep 'uiautomator2/assets/u2.apk' > /dev/null
+        tar -tzf "$sdist" | grep 'uiautomator2/assets/u2.apk' > /dev/null
+        echo "u2.apk found in $wheel and $sdist"
 
     - name: Publish distribution 📦 to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1

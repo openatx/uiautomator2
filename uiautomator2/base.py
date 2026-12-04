@@ -1,19 +1,18 @@
 from __future__ import absolute_import, print_function
 
 import logging
-import re
 import time
 from functools import cached_property
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 import adbutils
 
-from uiautomator2._proto import HTTP_TIMEOUT, SCROLL_STEPS, Direction
+from uiautomator2._proto import HTTP_TIMEOUT
 from uiautomator2.abstract import ShellResponse
-from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, check_port
+from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, check_port, reconnect_device
 from uiautomator2.exceptions import *
 from uiautomator2.settings import Settings
-from uiautomator2.utils import deprecated, image_convert, list2cmdline
+from uiautomator2.utils import list2cmdline
 
 logger = logging.getLogger(__name__)
 
@@ -53,32 +52,7 @@ class _BaseClient(BasicUiautomatorServer):
         Raises:
             ConnectError
         """
-        for d in adbutils.adb.device_list():
-            if d.serial == self._serial:
-                return d
-
-        _RE_remote_adb = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
-        _is_remote = _RE_remote_adb.match(self._serial) is not None
-
-        adb = adbutils.adb
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            title = "device reconnecting" if _is_remote else "wait-for-device"
-            logger.debug("%s, time left(%.1fs)", title, deadline - time.time())
-            if _is_remote:
-                try:
-                    adb.disconnect(self._serial)
-                    adb.connect(self._serial, timeout=1)
-                except (adbutils.AdbError, adbutils.AdbTimeout) as e:
-                    logger.debug("adb reconnect error: %s", str(e))
-                    time.sleep(1.0)
-                    continue
-            try:
-                adb.wait_for(self._serial, timeout=1)
-            except (adbutils.AdbError, adbutils.AdbTimeout):
-                continue
-            return adb.device(self._serial)
-        raise ConnectError(f"device {self._serial} not online")
+        return reconnect_device(self._serial, timeout=timeout)
 
     @property
     def adb_device(self) -> adbutils.AdbDevice:

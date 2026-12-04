@@ -445,7 +445,8 @@ class DeviceXPathSelector(XPathSelector):
         Get first matched element
 
         Args:
-            timeout (float): max seconds to wait
+            timeout (float): max seconds to wait. None uses the device
+                wait_timeout, 0 checks once without sleeping
 
         Returns:
             XMLElement
@@ -453,7 +454,7 @@ class DeviceXPathSelector(XPathSelector):
         Raises:
             XPathElementNotFoundError
         """
-        if not self.wait(timeout or self._global_timeout):
+        if not self.wait(timeout):
             raise XPathElementNotFoundError(self)
         return self.get_last_match()
 
@@ -479,12 +480,21 @@ class DeviceXPathSelector(XPathSelector):
         self._parent._d.send_keys(text)
 
     def wait(self, timeout=None) -> bool:
-        """ wait until element found """
-        deadline = time.time() + (timeout or self._global_timeout)
+        """
+        Wait until element exists
+
+        Args:
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
+
+        Returns:
+            True if the element exists
+        """
+        deadline = time.time() + (self._global_timeout if timeout is None else timeout)
         while True:
             if self.exists:
                 return True
-            if time.time() > deadline:
+            if time.time() >= deadline:
                 return False
             time.sleep(0.2)
 
@@ -498,18 +508,22 @@ class DeviceXPathSelector(XPathSelector):
 
     def wait_gone(self, timeout=None) -> bool:
         """
+        Wait until element disappears
+
         Args:
-            timeout (float): seconds
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
 
         Returns:
             True if gone else False
         """
-        deadline = time.time() + (timeout or self._global_timeout)
-        while time.time() < deadline:
+        deadline = time.time() + (self._global_timeout if timeout is None else timeout)
+        while True:
             if not self.exists:
                 return True
+            if time.time() >= deadline:
+                return False
             time.sleep(0.2)
-        return False
 
     def click_nowait(self):
         x, y = self.all()[0].center()
@@ -666,7 +680,7 @@ class XMLElement(object):
         for k, v in dict(self.attrib).items():
             if k in ("bounds", "class", "package", "content-desc"):
                 continue
-            if k in ("checkable", "checked", "clickable", "enabled", "focusable", "focused", "scrollable",
+            if k in ("checkable", "checked", "clickable", "editable", "enabled", "focusable", "focused", "scrollable",
                      "long-clickable", "password", "selected", "visible-to-user"):
                 ret[convert_to_camel_case(k)] = v == "true"
             elif k == "index":

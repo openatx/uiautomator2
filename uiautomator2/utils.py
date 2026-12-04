@@ -10,12 +10,12 @@ import sys
 import threading
 import typing
 import warnings
-from typing import Iterable, List, Tuple, Union
+from typing import Tuple, Union
 
 from PIL import Image
 
 from uiautomator2._proto import Direction
-from uiautomator2.exceptions import SessionBrokenError, UiObjectNotFoundError
+from uiautomator2.exceptions import SessionBrokenError
 
 
 @contextlib.contextmanager
@@ -64,49 +64,6 @@ def check_alive(fn):
     return inner
 
 
-_cached_values = {}
-
-
-def cache_return(fn):
-    @functools.wraps(fn)
-    def inner(*args, **kwargs):
-        key = (fn, args, frozenset(kwargs.items()))
-        value = _cached_values.get(key)
-        if value is not None:
-            return value
-
-        _cached_values[key] = ret = fn(*args, **kwargs)
-        return ret
-
-    return inner
-
-
-def hooks_wrap(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        name = fn.__name__.lstrip('_')
-        self.server.hooks_apply("before", name, args, kwargs, None)
-        ret = fn(self, *args, **kwargs)
-        self.server.hooks_apply("after", name, args, kwargs, ret)
-
-    return inner
-
-
-# Will be removed in the future
-def wrap_wait_exists(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        timeout = kwargs.pop('timeout', self.wait_timeout)
-        if not self.wait(timeout=timeout):
-            raise UiObjectNotFoundError({
-                'code': -32002,
-                'message': self.selector.__str__()
-            })
-        return fn(self, *args, **kwargs)
-
-    return inner
-
-
 def intersect(rect1, rect2):
     top = rect1["top"] if rect1["top"] > rect2["top"] else rect2["top"]
     bottom = rect1["bottom"] if rect1["bottom"] < rect2["bottom"] else rect2[
@@ -124,6 +81,9 @@ class Exists(object):
 
     def __nonzero__(self):
         """Magic method for bool(self) python2 """
+        override = getattr(self.uiobject, "_exists_override", None)
+        if override is not None:
+            return override
         return self.uiobject.jsonrpc.exist(self.uiobject.selector)
 
     def __bool__(self):
@@ -136,7 +96,7 @@ class Exists(object):
         Args:
             timeout (float): exists in seconds
         """
-        if timeout:
+        if timeout and getattr(self.uiobject, "_exists_override", None) is None:
             return self.uiobject.wait(timeout=timeout)
         return bool(self)
 

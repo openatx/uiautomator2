@@ -10,6 +10,6 @@
   "license": "MIT",
   "dependencies": {
     "adbkit": "^2.11.0",
-    "minimist": "^1.2.0"
+    "minimist": "^1.2.6"
   }
 }

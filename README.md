@@ -22,10 +22,10 @@ This framework mainly consists of two parts:
 
 Simply put, it exposes Android automation capabilities to Python through HTTP interfaces. This design makes Python-side code writing simpler and more intuitive.
 
-> The Device Side run with a jar file which is also open source. see <https://github.com/openatx/android-uiautomator-server-jar>
+> The Device Side runs with an APK which is also open source, it lives in [`server/`](server/) in this repository (the history is kept in the archived <https://github.com/openatx/android-uiautomator-server-jar>).
 
 # Dependencies
-- Android version 4.4+
+- Android version 5.0+
 - Python 3.8+
 
 # Installation
@@ -132,32 +132,32 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
-### u2.jar Location on Device
+### u2.apk Location on Device
 
-`u2.jar` is pushed to `/data/local/tmp/u2.jar` and launched with
-`CLASSPATH=/data/local/tmp/u2.jar`. On some devices that path is a directory
-(left over by another tool or by a failed push), which used to make adb push
-write `/data/local/tmp/u2.jar/u2.jar` and fail with
-`Push not complete, expect pushed ...`. A directory found at the jar path is now
+The device side server `u2.apk` is pushed to `/data/local/tmp/u2.apk` and
+launched with `CLASSPATH=/data/local/tmp/u2.apk`. On some devices that path is
+a directory (left over by another tool or by a failed push), which used to make
+adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
+`Push not complete, expect pushed ...`. A directory found at the apk path is now
 removed before pushing.
 
 If your device scans `/data/local/tmp` (risk-control software), or if that
-directory is read-only, point uiautomator2 somewhere else with the `U2_JAR_PATH`
-environment variable. The whole path is the jar file itself; its parent
+directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
+environment variable. The whole path is the apk file itself; its parent
 directory is created on the device when missing:
 
 ```sh
-export U2_JAR_PATH=/data/local/tmp/u2dir/u2.jar
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
 ```
 
 ```python
 import uiautomator2 as u2
-d = u2.connect() # pushes u2.jar to U2_JAR_PATH and uses it as CLASSPATH
+d = u2.connect() # pushes u2.apk to U2_APK_PATH and uses it as CLASSPATH
 ```
 
 The value is read when the device connection is created, and the same path is
 used for the push and for the launch command. Note that a directory sitting at
-the jar path is deleted recursively, so keep other files out of it.
+the apk path is deleted recursively, so keep other files out of it.
 
 ## Operating Elements with XPath
 
@@ -313,7 +313,7 @@ Set or get clipboard content.
     d.set_clipboard('hello-world', 'label')
 
     # Get clipboard
-    # Depends on input method (com.github.uiautomator/.AdbKeyboard)
+    # Depends on input method (com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -490,7 +490,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     d.screenshot("home.jpg")
 
     # get PIL.Image formatted images. Naturally, you need Pillow installed first
-    image = d.screenshot() # default format="pillow"
+    image = d.screenshot() # default format="pillow", JPEG quality=80
     image.save("home.jpg") # or home.png. Currently, only png and jpg are supported
 
     # get OpenCV formatted images. Naturally, you need numpy and cv2 installed first
@@ -498,10 +498,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     image = d.screenshot(format='opencv')
     cv2.imwrite('home.jpg', image)
 
-    # get raw jpeg data
-    imagebin = d.screenshot(format='raw')
-    with open("some.jpg", "wb") as f:
-        f.write(imagebin)
+    # tune the JPEG quality (1-100) to trade file size for fidelity
+    d.screenshot("small.jpg", quality=50)
+
+    # quality=None asks the uiautomator server for a PNG instead of a JPEG, so
+    # pixel colors stay exact. Save as .png, a .jpg save compresses again.
+    image = d.screenshot(quality=None)
+    image.save("lossless.png")
     ```
 
 * Dump UI hierarchy
@@ -587,6 +590,10 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
       className="android.widget.LinearLayout"
     )
   ```
+
+  When `allow_scroll_search=True` reaches the end without finding a match,
+  the returned object's `.exists` is `False` instead of raising
+  `UiObjectNotFoundError`.
 
   - `child_by_description` is to find children whose grandchildren have
       the specified description, other parameters being similar to `child_by_text`.
@@ -716,6 +723,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
         "focused": false,
         "focusable": true,
         "clickable": true,
+        "editable": false,
         "childCount": 0,
         "longClickable": true,
         "visibleBounds": {
@@ -731,7 +739,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    text_content = d(className="android.widget.EditText").get_text()  # get widget text
+    text_content = d(className="android.widget.EditText").text  # same as get_text()
     d(className="android.widget.EditText").set_text("My text...")  # set the text
     d(className="android.widget.EditText").clear_text()  # clear the text
     ```
@@ -891,7 +899,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 
 ### Input Method (IME)
 
-> IME APK: https://github.com/openatx/android-uiautomator-server/releases (Install this for reliable text input)
+> The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
 
 ```python
 d.send_keys("Hello123abcEFG") # Send text
@@ -906,7 +914,7 @@ d.send_action()
 d.hide_keyboard() # Hide the soft keyboard
 ```
 
-When `send_keys` is used, it prioritizes using the clipboard for input: it reads the current clipboard first, pastes the text, then restores the previous text (best effort; only text clips are restored, and a non-text clip is replaced by an empty one). If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
+When `send_keys` is used, it prioritizes using the clipboard for input: it reads the current clipboard first, pastes the text, then restores the previous text (best effort; only text clips are restored, and a non-text clip is replaced by an empty one). If the clipboard interface is unavailable, it installs the IME bundled in `u2.apk` and uses it.
 
 ```python
 print(d.current_ime()) # Get current IME ID (package/class)
@@ -1403,6 +1411,7 @@ Reference: https://www.cnblogs.com/insist8089/p/6898181.html (Chinese)
 - <https://github.com/zhangzhao4444/Maxim>: A monkey test tool based on UiAutomator.
 - <http://www.sikulix.com/>: A well-established image-based automation framework.
 - <http://airtest.netease.com/>: The predecessor of this project, later taken over and optimized by NetEase Guangzhou team. Features a good IDE. (archived)
+- <https://benchfleet.com>: A desktop app for running many real Android phones from one computer; it uses uiautomator2 to read and act on each phone's screen for workflows, tests and AI agents (commercial, free for 3 phones).
 
 (Order matters, additions welcome)
 

@@ -24,7 +24,6 @@ import uiautomator2
 
 ImageType = typing.Union[np.ndarray, Image.Image]
 
-compare_ssim = structural_similarity
 logger = logging.getLogger(__name__)
 
 

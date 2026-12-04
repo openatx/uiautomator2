@@ -16,6 +16,8 @@
 
 简单来说就是把Android自动化的能力通过HTTP接口的方式暴露给Python使用。这种设计使得Python端的代码编写更加简单直观。
 
+> 手机端的 APK 同样开源，源码已经并入本仓库的 [`server/`](server/) 目录（历史提交仍保留在已归档的 <https://github.com/openatx/android-uiautomator-server-jar>）。
+
 > 还在用2.x.x版本的用户，可以先看一下[2to3](docs/2to3.md) 再决定是否要升级3.x.x （强烈建议升级）
 
 ## 交流群
@@ -24,7 +26,7 @@
 - Discord: <https://discord.gg/PbJhnZJKDd>
 
 # 依赖
-- Android版本 4.4+
+- Android版本 5.0+
 - Python 3.8+
 
 # 安装
@@ -126,28 +128,28 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
-### u2.jar 在设备上的位置
+### u2.apk 在设备上的位置
 
-`u2.jar` 默认推送到 `/data/local/tmp/u2.jar`，启动命令使用
-`CLASSPATH=/data/local/tmp/u2.jar`。部分设备上这个路径是一个目录（其他工具
+设备端 server `u2.apk` 默认推送到 `/data/local/tmp/u2.apk`，启动命令使用
+`CLASSPATH=/data/local/tmp/u2.apk`。部分设备上这个路径是一个目录（其他工具
 或之前推送失败留下的），此时 adb push 会把文件写到
-`/data/local/tmp/u2.jar/u2.jar`，并报 `Push not complete, expect pushed ...`。
+`/data/local/tmp/u2.apk/u2.apk`，并报 `Push not complete, expect pushed ...`。
 现在推送前如果发现该路径是目录，会先删除它。
 
 如果设备上的风控软件会扫描 `/data/local/tmp`，或者该目录不可写，可以通过
-环境变量 `U2_JAR_PATH` 指定新的 jar 位置。整个值就是 jar 文件本身，父目录
+环境变量 `U2_APK_PATH` 指定新的 apk 位置。整个值就是 apk 文件本身，父目录
 不存在时会自动创建：
 
 ```sh
-export U2_JAR_PATH=/data/local/tmp/u2dir/u2.jar
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
 ```
 
 ```python
 import uiautomator2 as u2
-d = u2.connect() # u2.jar 会推送到 U2_JAR_PATH，并用它作为 CLASSPATH
+d = u2.connect() # u2.apk 会推送到 U2_APK_PATH，并用它作为 CLASSPATH
 ```
 
-该值在创建设备连接时读取，推送和启动使用同一个路径。注意：若 jar 路径上
+该值在创建设备连接时读取，推送和启动使用同一个路径。注意：若 apk 路径上
 存在目录，会被递归删除，请不要在该目录里存放其他文件。
 
 ## 通过XPath操作元素
@@ -305,7 +307,7 @@ print(d.wlan_ip)
     d.set_clipboard('hello-world', 'label')
 
     # 获取剪贴板
-    # 依赖输入法(com.github.uiautomator/.AdbKeyboard)
+    # 依赖输入法(com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -482,7 +484,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     d.screenshot("home.jpg")
 
     # get PIL.Image formatted images. Naturally, you need pillow installed first
-    image = d.screenshot() # default format="pillow"
+    image = d.screenshot() # default format="pillow", JPEG quality=80
     image.save("home.jpg") # or home.png. Currently, only png and jpg are supported
 
     # get opencv formatted images. Naturally, you need numpy and cv2 installed first
@@ -490,9 +492,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     image = d.screenshot(format='opencv')
     cv2.imwrite('home.jpg', image)
 
-    # get raw jpeg data
-    imagebin = d.screenshot(format='raw')
-    open("some.jpg", "wb").write(imagebin)
+    # tune the JPEG quality (1-100) to trade file size for fidelity
+    d.screenshot("small.jpg", quality=50)
+
+    # quality=None asks the uiautomator server for a PNG instead of a JPEG, so
+    # pixel colors stay exact. Save as .png, a .jpg save compresses again.
+    image = d.screenshot(quality=None)
+    image.save("lossless.png")
     ```
 
 * Dump UI hierarchy
@@ -569,6 +575,10 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
       className="android.widget.LinearLayout"
     )
   ```
+
+  When `allow_scroll_search=True` reaches the end without finding a match,
+  the returned object's `.exists` is `False` instead of raising
+  `UiObjectNotFoundError`.
 
   - `child_by_description` is to find children whose grandchildren have
       the specified description, other parameters being similar to `child_by_text`.
@@ -689,6 +699,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
     u'focused': False,
     u'focusable': True,
     u'clickable': True,
+    u'editable': False,
     u'chileCount': 0,
     u'longClickable': True,
     u'visibleBounds': {u'top': 385,
@@ -702,7 +713,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    d(text="Settings").get_text()  # get widget text
+    d(text="Settings").text  # 获取控件文本，等同于 get_text()
     d(text="Settings").set_text("My text...")  # set the text
     d(text="Settings").clear_text()  # clear the text
     ```
@@ -852,7 +863,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 
 ### 输入法
 
-> 输入法APK: https://github.com/openatx/android-uiautomator-server/releases
+> 输入法（`com.github.uiautomator2/.AdbKeyboard`）已内置在 `u2.apk` 中，`uiautomator2 init` 或 `d.set_input_ime()` 会自动安装，无需另外安装输入法 APK。
 
 ```python
 d.send_keys("你好123abcEFG")
@@ -866,7 +877,7 @@ d.send_action() # 根据输入框的需求，自动执行回车、搜索等指�
 d.hide_keyboard() # 隐藏输入法
 ```
 
-输入法send_keys的时候，优先使用剪贴板进行输入：它会先读取当前剪贴板，粘贴文本后再尽力恢复之前的文本（仅恢复文本类型的剪贴板，非文本内容会被替换为空内容）。如果剪贴板接口无法使用，会安装辅助输入法进行输入。
+输入法send_keys的时候，优先使用剪贴板进行输入：它会先读取当前剪贴板，粘贴文本后再尽力恢复之前的文本（仅恢复文本类型的剪贴板，非文本内容会被替换为空内容）。如果剪贴板接口无法使用，会安装 `u2.apk` 内置的输入法进行输入。
 
 
 ```python
@@ -1285,6 +1296,7 @@ https://www.cnblogs.com/insist8089/p/6898181.html
 - https://github.com/zhangzhao4444/Maxim 基于Uiautomator的monkey
 - http://www.sikulix.com/ 基于图像识别的自动化测试框架，非常的老牌
 - http://airtest.netease.com/ 本项目的前身，后来被网易广州团队接手并继续优化。实现有一个不错的IDE (archived)
+- https://benchfleet.com BenchFleet：在一台电脑上运行和自动化多台真实安卓手机的桌面应用，使用 uiautomator2 读取并操作每台手机的界面，用于工作流、测试和 AI 代理（商业软件，3 台手机以内免费）
 
 排名有先后，欢迎补充
 
