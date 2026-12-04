@@ -108,6 +108,7 @@ class FakeU2Handler(BaseHTTPRequestHandler):
     """Plays the uiautomator2 server, each request is handled by the next queued action"""
 
     def do_POST(self):
+        self.server.requests.append((self.command, self.path))
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         action = self.server.actions.pop(0)
         self.close_connection = True
@@ -129,7 +130,11 @@ class FakeU2Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"jsonrpc": "2.0"')
         elif action != "close":
-            body = json.dumps(action).encode()
+            if isinstance(action, bytes):
+                # binary endpoint, e.g. /screenshot/0 serving a PNG
+                body = action
+            else:
+                body = json.dumps(action).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -146,6 +151,7 @@ def fake_u2_server():
     """Local HTTP server standing in for the uiautomator2 server on the device"""
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeU2Handler)
     server.actions = []
+    server.requests = []
     server.released = threading.Event()
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield server
@@ -188,6 +194,19 @@ class TestHTTPRequest:
 
         with pytest.raises(HTTPError):
             _http_request(mock_dev, DEFAULT_SERVER_PORT, "POST", "/jsonrpc/0", {"method": "ping"}, timeout=1)
+
+    def test_http_get_returns_raw_body(self, mock_server, fake_u2_server):
+        """Test http_get uses GET and returns the body untouched (e.g. a PNG)"""
+        server, mock_dev = mock_server
+        server._debug = False
+        mock_dev.create_connection.side_effect = connect_to(fake_u2_server)
+        png = b"\x89PNG\r\n"
+        fake_u2_server.actions.append(png)
+
+        response = server.http_get("/screenshot/0", timeout=1)
+
+        assert response.content == png
+        assert fake_u2_server.requests == [("GET", "/screenshot/0")]
 
     def test_jsonrpc_call_retries_after_dropped_connection(self, mock_server, fake_u2_server):
         """Test jsonrpc_call restarts the server and retries when the connection is dropped"""

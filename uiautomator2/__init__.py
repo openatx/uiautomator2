@@ -68,7 +68,7 @@ class _Device(_BaseClient):
         w, h = self._dev.window_size()
         return w, h
 
-    def screenshot(self, filename: Optional[str] = None, format="pillow", display_id: Optional[int] = None):
+    def screenshot(self, filename: Optional[str] = None, format="pillow", display_id: Optional[int] = None, quality: Optional[int] = 80):
         """
         Take screenshot of device
 
@@ -79,14 +79,28 @@ class _Device(_BaseClient):
             filename (str): saved filename, if filename is set then return None
             format (str): used when filename is empty. one of ["pillow", "opencv"]
             display_id (int): use specific display if device has multiple screen
+            quality (int): JPEG quality (1-100) for the device-side screenshot,
+                defaults to 80. Pass None to get a lossless PNG from the
+                uiautomator server instead (no adb screencap round trip), so
+                pixel colors stay exact. Save as .png, a .jpg save compresses
+                again.
 
         Examples:
             screenshot("saved.jpg")
             screenshot().save("saved.png")
+            screenshot(quality=None).save("lossless.png")  # no JPEG artifacts
             cv2.imwrite('saved.jpg', screenshot(format='opencv'))
         """
-        if display_id is None:
-            base64_data = self.jsonrpc.takeScreenshot(1, 80)
+        if quality is not None and not 1 <= quality <= 100:
+            raise ValueError(f"quality must be between 1 and 100, or None for lossless: {quality!r}")
+
+        if display_id is None and quality is None:
+            # The server next to /jsonrpc/0 also serves /screenshot/0 as a PNG,
+            # which skips the JPEG encoder on the device.
+            r = self.http_get("/screenshot/0", timeout=HTTP_TIMEOUT)
+            pil_img = Image.open(io.BytesIO(r.content))
+        elif display_id is None:
+            base64_data = self.jsonrpc.takeScreenshot(1, quality)
             # takeScreenshot may return None
             if base64_data:
                 jpg_raw = base64.b64decode(base64_data)
