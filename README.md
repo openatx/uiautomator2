@@ -906,7 +906,7 @@ d.send_action()
 d.hide_keyboard() # Hide the soft keyboard
 ```
 
-When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
+When `send_keys` is used, it prioritizes using the clipboard for input: it reads the current clipboard first, pastes the text, then restores the previous text (best effort; only text clips are restored, and a non-text clip is replaced by an empty one). If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
 
 ```python
 print(d.current_ime()) # Get current IME ID (package/class)

@@ -3,6 +3,7 @@
 
 """Tests for input method functionality"""
 
+import logging
 from unittest.mock import Mock, patch
 
 import pytest
@@ -112,13 +113,32 @@ def test_hide_keyboard_method():
     assert broadcast_calls[-1][1] == {}
 
 class ClipboardDevice:
-    """Records what the clipboard held when pasteClipboard was called"""
+    """Mock device whose clipboard goes through the jsonrpc calls"""
 
     def __init__(self, clipboard):
-        self.clipboard = clipboard
+        self._clipboard = clipboard
+        self.field_text = ""
         self.pasted = []
         self.jsonrpc = Mock()
-        self.jsonrpc.pasteClipboard.side_effect = lambda: self.pasted.append(self.clipboard)
+        self.jsonrpc.getClipboard.side_effect = lambda: self._clipboard
+        self.jsonrpc.setClipboard.side_effect = self._set_clipboard
+        self.jsonrpc.getText.side_effect = lambda selector: self.field_text
+        self.jsonrpc.pasteClipboard.side_effect = self._paste
+
+    def _set_clipboard(self, label, text):
+        self._clipboard = text
+
+    def _paste(self):
+        self.pasted.append(self._clipboard)
+        self.field_text += self._clipboard or ""
+
+    @property
+    def clipboard(self):
+        return self.jsonrpc.getClipboard()
+
+    @clipboard.setter
+    def clipboard(self, text):
+        self.jsonrpc.setClipboard(None, text)
 
 
 @pytest.mark.parametrize("previous", ["copied before", None])
@@ -137,3 +157,36 @@ def test_send_keys_restores_clipboard_when_paste_fails():
     with pytest.raises(RuntimeError):
         _Device.send_keys(d, "secret 1234")
     assert d.clipboard == "copied before"
+
+
+def test_send_keys_waits_for_paste_to_reach_the_field():
+    from uiautomator2 import _Device
+    d = ClipboardDevice("copied before")
+    reads = 0
+
+    def get_text(selector):
+        nonlocal reads
+        reads += 1
+        return "" if reads == 1 else d.field_text
+
+    d.jsonrpc.getText.side_effect = get_text
+    _Device.send_keys(d, "secret 1234")
+    assert reads >= 2
+    assert d.clipboard == "copied before"
+
+
+def test_send_keys_does_not_raise_when_clipboard_restore_fails(caplog):
+    from uiautomator2 import _Device
+    d = ClipboardDevice("copied before")
+
+    def set_clipboard(label, text):
+        if text == "copied before":
+            raise RuntimeError("restore failed")
+        d._clipboard = text
+
+    d.jsonrpc.setClipboard.side_effect = set_clipboard
+    with caplog.at_level(logging.WARNING, logger="uiautomator2"):
+        _Device.send_keys(d, "secret 1234")
+    assert d.pasted == ["secret 1234"]
+    assert d.clipboard == "secret 1234"
+    assert "restore clipboard failed" in caplog.text
