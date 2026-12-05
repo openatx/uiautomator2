@@ -93,6 +93,17 @@ public interface AutomatorService {
     public boolean click(int x, int y, long milliseconds);
 
     /**
+     * Perform a click at arbitrary coordinates on the specified display.
+     *
+     * @param x coordinate
+     * @param y coordinate
+     * @param milliseconds press duration in milliseconds
+     * @param displayId target display ID
+     * @return true if the click succeeded else false
+     */
+    boolean click(int x, int y, long milliseconds, int displayId);
+
+    /**
      * Performs a swipe from one coordinate to another coordinate. You can control the smoothness and speed of the swipe by specifying the number of steps. Each step execution is throttled to 5 milliseconds per step, so for a 100 steps, the swipe will take around 0.5 seconds to complete.
      *
      * @param startX X-axis value for the starting coordinate
@@ -107,6 +118,21 @@ public interface AutomatorService {
     boolean drag(int startX, int startY, int endX, int endY, int steps) throws NotImplementedException;
 
     /**
+     * Performs a drag from one coordinate to another coordinate on the specified display.
+     *
+     * @param startX    X-axis value for the starting coordinate
+     * @param startY    Y-axis value for the starting coordinate
+     * @param endX      X-axis value for the ending coordinate
+     * @param endY      Y-axis value for the ending coordinate
+     * @param steps     is the number of steps for the swipe action
+     * @param displayId target display ID
+     * @return true if swipe is performed, false if the operation fails or the coordinates are invalid
+     * @throws NotImplementedException
+     */
+    @JsonRpcErrors({@JsonRpcError(exception = NotImplementedException.class, code = ERROR_CODE_BASE - 3)})
+    boolean drag(int startX, int startY, int endX, int endY, int steps, int displayId) throws NotImplementedException;
+
+    /**
      * Performs a swipe from one coordinate to another using the number of steps to determine smoothness and speed. Each step execution is throttled to 5ms per step. So for a 100 steps, the swipe will take about 1/2 second to complete.
      *
      * @param startX X-axis value for the starting coordinate
@@ -119,6 +145,19 @@ public interface AutomatorService {
     boolean swipe(int startX, int startY, int endX, int endY, int steps);
 
     /**
+     * Performs a swipe from one coordinate to another on the specified display.
+     *
+     * @param startX    X-axis value for the starting coordinate
+     * @param startY    Y-axis value for the starting coordinate
+     * @param endX      X-axis value for the ending coordinate
+     * @param endY      Y-axis value for the ending coordinate
+     * @param steps     is the number of move steps sent to the system
+     * @param displayId target display ID
+     * @return false if the operation fails or the coordinates are invalid
+     */
+    boolean swipe(int startX, int startY, int endX, int endY, int steps, int displayId);
+
+    /**
      * Performs a swipe between points in the point array
      *
      * @param segments     the point array
@@ -126,6 +165,14 @@ public interface AutomatorService {
      */
     boolean swipePoints(int[] segments, int segmentSteps);
 
+    /**
+     * Performs a swipe between points in the point array on the specified display.
+     *
+     * @param segments     the point array
+     * @param segmentSteps steps to inject between two points, each step lasting 5ms
+     * @param displayId    target display ID
+     */
+    boolean swipePoints(int[] segments, int segmentSteps, int displayId);
 
     /**
      * Inject a low-level InputEvent (MotionEvent) to the input stream
@@ -136,6 +183,17 @@ public interface AutomatorService {
      * @param metaState any meta info
      */
     boolean injectInputEvent(int action, float x, float y, int metaState);
+
+    /**
+     * Inject a low-level InputEvent (MotionEvent) to the input stream on the specified display.
+     *
+     * @param action    MotionEvent.ACTION_*
+     * @param x         x coordinate
+     * @param y         y coordinate
+     * @param metaState any meta info
+     * @param displayId target display ID
+     */
+    boolean injectInputEvent(int action, float x, float y, int metaState, int displayId);
 
     /**
      * Helper method used for debugging to dump the current window's layout hierarchy.

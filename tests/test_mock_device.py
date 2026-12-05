@@ -437,3 +437,96 @@ def test_unknown_rpc_method_is_an_error(d, fake):
     with pytest.raises(RPCUnknownError):
         d.jsonrpc.doesNotExist()
     assert fake.last_rpc("doesNotExist") == {}
+
+
+def test_coordinate_operations_default_display_compatibility(d, fake):
+    # Legacy calls without display_id and explicit display_id=0 must preserve exact JSON-RPC shapes.
+    for display_kwargs in ({}, {"display_id": 0}):
+        d.click(0.5, 0.5, **display_kwargs)
+        assert fake.last_rpc("click") == [540, 960]
+
+        d.long_click(100, 200, duration=0.4, **display_kwargs)
+        assert fake.last_rpc("click") == [100, 200, 400]
+
+        before_len = len(fake.rpc_calls)
+        d.double_click(120, 240, duration=0.01, **display_kwargs)
+        assert fake.rpc_calls[before_len:] == [
+            ("injectInputEvent", [0, 120, 240, 0]),
+            ("injectInputEvent", [1, 120, 240, 0]),
+            ("click", [120, 240]),
+        ]
+
+        d.touch.down(10, 20, **display_kwargs).move(15, 25, **display_kwargs).up(20, 30, **display_kwargs)
+        assert fake.rpc_calls_of("injectInputEvent")[-3:] == [
+            [0, 10, 20, 0],
+            [2, 15, 25, 0],
+            [1, 20, 30, 0],
+        ]
+
+        d.drag(10, 20, 30, 40, duration=0.25, **display_kwargs)
+        assert fake.last_rpc("drag") == [10, 20, 30, 40, 50]
+
+        d.swipe(10, 20, 30, 40, steps=15, **display_kwargs)
+        assert fake.last_rpc("swipe") == [10, 20, 30, 40, 15]
+
+        d.swipe_points([(10, 20), (30, 40)], duration=0.1, **display_kwargs)
+        assert fake.last_rpc("swipePoints") == [[10, 20, 30, 40], 20]
+
+
+def test_coordinate_operations_secondary_display_propagation(d, fake):
+    d.click(0.5, 0.5, display_id=2)
+    assert fake.last_rpc("click") == [540, 960, 100, 2]
+
+    d.long_click(100, 200, duration=0.4, display_id=2)
+    assert fake.last_rpc("click") == [100, 200, 400, 2]
+
+    before_len = len(fake.rpc_calls)
+    d.double_click(0.25, 0.25, duration=0.01, display_id=3)
+    assert fake.rpc_calls[before_len:] == [
+        ("injectInputEvent", [0, 270, 480, 0, 3]),
+        ("injectInputEvent", [1, 270, 480, 0, 3]),
+        ("click", [270, 480, 100, 3]),
+    ]
+
+    d.touch.down(10, 20, display_id=4).move(15, 25, display_id=4).up(20, 30, display_id=4)
+    assert fake.rpc_calls_of("injectInputEvent")[-3:] == [
+        [0, 10, 20, 0, 4],
+        [2, 15, 25, 0, 4],
+        [1, 20, 30, 0, 4],
+    ]
+
+    d.drag(10, 20, 30, 40, duration=0.25, display_id=2)
+    assert fake.last_rpc("drag") == [10, 20, 30, 40, 50, 2]
+
+    d.swipe(10, 20, 30, 40, steps=15, display_id=2)
+    assert fake.last_rpc("swipe") == [10, 20, 30, 40, 15, 2]
+
+    d.swipe_points([(10, 20), (30, 40)], duration=0.1, display_id=2)
+    assert fake.last_rpc("swipePoints") == [[10, 20, 30, 40], 20, 2]
+
+
+@pytest.mark.parametrize("bad_display_id", [-1, None, True, False, "2", 1.5])
+def test_coordinate_operations_reject_invalid_display_id(d, fake, bad_display_id):
+    d.settings["operation_delay"] = (0.5, 0.5)
+    before_calls = list(fake.rpc_calls)
+
+    with pytest.raises(ValueError, match="display_id"):
+        d.click(0.5, 0.5, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.long_click(10, 20, duration=0.4, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.double_click(10, 20, duration=0.01, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.touch.down(10, 20, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.touch.move(10, 20, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.touch.up(10, 20, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.drag(10, 20, 30, 40, duration=0.25, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.swipe(10, 20, 30, 40, steps=15, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.swipe_points([(10, 20), (30, 40)], duration=0.1, display_id=bad_display_id)
+
+    assert fake.rpc_calls == before_calls
