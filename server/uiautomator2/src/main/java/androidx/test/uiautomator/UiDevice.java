@@ -625,10 +625,27 @@ public class UiDevice implements Searchable {
      * @return false if the operation fails or the coordinates are invalid
      */
     public boolean swipe(int startX, int startY, int endX, int endY, int steps) {
-        Log.d(TAG, String.format("Swiping from (%d, %d) to (%d, %d) in %d steps.", startX, startY,
-                endX, endY, steps));
+        return swipe(startX, startY, endX, endY, steps, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Performs a swipe from one coordinate to another on the specified display using the number of
+     * steps to determine smoothness and speed. Each step execution is throttled to 5ms per step.
+     * So for a 100 steps, the swipe will take about 1/2 second to complete.
+     *
+     * @param startX X-axis value for the starting coordinate
+     * @param startY Y-axis value for the starting coordinate
+     * @param endX X-axis value for the ending coordinate
+     * @param endY Y-axis value for the ending coordinate
+     * @param steps is the number of move steps sent to the system
+     * @param displayId the target display ID
+     * @return false if the operation fails or the coordinates are invalid
+     */
+    public boolean swipe(int startX, int startY, int endX, int endY, int steps, int displayId) {
+        Log.d(TAG, String.format("Swiping from (%d, %d) to (%d, %d) in %d steps on display %d.",
+                startX, startY, endX, endY, steps, displayId));
         return getInteractionController()
-                .swipe(startX, startY, endX, endY, steps);
+                .swipe(startX, startY, endX, endY, steps, false, displayId);
     }
 
     /**
@@ -646,10 +663,29 @@ public class UiDevice implements Searchable {
      * invalid
      */
     public boolean drag(int startX, int startY, int endX, int endY, int steps) {
-        Log.d(TAG, String.format("Dragging from (%d, %d) to (%d, %d) in %d steps.", startX, startY,
-                endX, endY, steps));
+        return drag(startX, startY, endX, endY, steps, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Performs a drag from one coordinate to another coordinate on the specified display. You can
+     * control the smoothness and speed of the swipe by specifying the number of steps. Each step
+     * execution is throttled to 5 milliseconds per step, so for a 100 steps, the swipe will take
+     * around 0.5 seconds to complete.
+     *
+     * @param startX X-axis value for the starting coordinate
+     * @param startY Y-axis value for the starting coordinate
+     * @param endX X-axis value for the ending coordinate
+     * @param endY Y-axis value for the ending coordinate
+     * @param steps is the number of steps for the swipe action
+     * @param displayId the target display ID
+     * @return true if swipe is performed, false if the operation fails or the coordinates are
+     * invalid
+     */
+    public boolean drag(int startX, int startY, int endX, int endY, int steps, int displayId) {
+        Log.d(TAG, String.format("Dragging from (%d, %d) to (%d, %d) in %d steps on display %d.",
+                startX, startY, endX, endY, steps, displayId));
         return getInteractionController()
-                .swipe(startX, startY, endX, endY, steps, true);
+                .swipe(startX, startY, endX, endY, steps, true, displayId);
     }
 
     /**
@@ -662,9 +698,23 @@ public class UiDevice implements Searchable {
      * @return true on success
      */
     public boolean swipe(@NonNull Point[] segments, int segmentSteps) {
-        Log.d(TAG, String.format("Swiping between %s in %d steps.", Arrays.toString(segments),
-                segmentSteps * (segments.length - 1)));
-        return getInteractionController().swipe(segments, segmentSteps);
+        return swipe(segments, segmentSteps, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Performs a swipe between points in the Point array on the specified display. Each step
+     * execution is throttled to 5ms per step. So for a 100 steps, the swipe will take about 1/2
+     * second to complete.
+     *
+     * @param segments is Point array containing at least one Point object
+     * @param segmentSteps steps to inject between two Points
+     * @param displayId the target display ID
+     * @return true on success
+     */
+    public boolean swipe(@NonNull Point[] segments, int segmentSteps, int displayId) {
+        Log.d(TAG, String.format("Swiping between %s in %d steps on display %d.",
+                Arrays.toString(segments), segmentSteps * (segments.length - 1), displayId));
+        return getInteractionController().swipe(segments, segmentSteps, displayId);
     }
 
     /**

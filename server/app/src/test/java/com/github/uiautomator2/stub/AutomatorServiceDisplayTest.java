@@ -1,0 +1,313 @@
+package com.github.uiautomator2.stub;
+
+import android.view.MotionEvent;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.uiautomator2.exceptions.NotImplementedException;
+import com.googlecode.jsonrpc4j.JsonRpcServer;
+
+import org.junit.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Verifies JSON-RPC overload dispatch and TouchController display-ID handling
+ * for coordinate-based gestures on a plain JVM.
+ */
+public class AutomatorServiceDisplayTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static class RecordingService extends AutomatorServiceImplBase {
+        final List<String> calls = new ArrayList<>();
+
+        @Override
+        public boolean click(int x, int y) {
+            calls.add("click2:" + x + "," + y);
+            return true;
+        }
+
+        @Override
+        public boolean click(int x, int y, long milliseconds) {
+            calls.add("click3:" + x + "," + y + "," + milliseconds);
+            return true;
+        }
+
+        @Override
+        public boolean click(int x, int y, long milliseconds, int displayId) {
+            calls.add("click4:" + x + "," + y + "," + milliseconds + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean drag(int startX, int startY, int endX, int endY, int steps) {
+            calls.add("drag5:" + startX + "," + startY + "," + endX + "," + endY + "," + steps);
+            return true;
+        }
+
+        @Override
+        public boolean drag(int startX, int startY, int endX, int endY, int steps, int displayId) {
+            calls.add("drag6:" + startX + "," + startY + "," + endX + "," + endY + "," + steps + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean swipe(int startX, int startY, int endX, int endY, int steps) {
+            calls.add("swipe5:" + startX + "," + startY + "," + endX + "," + endY + "," + steps);
+            return true;
+        }
+
+        @Override
+        public boolean swipe(int startX, int startY, int endX, int endY, int steps, int displayId) {
+            calls.add("swipe6:" + startX + "," + startY + "," + endX + "," + endY + "," + steps + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean swipePoints(int[] segments, int segmentSteps) {
+            calls.add("swipePoints2:" + Arrays.toString(segments) + "," + segmentSteps);
+            return true;
+        }
+
+        @Override
+        public boolean swipePoints(int[] segments, int segmentSteps, int displayId) {
+            calls.add("swipePoints3:" + Arrays.toString(segments) + "," + segmentSteps + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean injectInputEvent(int action, float x, float y, int metaState) {
+            calls.add("inject4:" + action + "," + x + "," + y + "," + metaState);
+            return true;
+        }
+
+        @Override
+        public boolean injectInputEvent(int action, float x, float y, int metaState, int displayId) {
+            calls.add("inject5:" + action + "," + x + "," + y + "," + metaState + "," + displayId);
+            return true;
+        }
+    }
+
+    /**
+     * Minimal stub base so RecordingService only overrides the coordinate methods under test.
+     */
+    private static abstract class AutomatorServiceImplBase implements AutomatorService {
+        @Override public String ping() { return "pong"; }
+        @Override public String getLastToast() { return null; }
+        @Override public void clearLastToast() {}
+        @Override public DeviceInfo deviceInfo() { return null; }
+        @Override public String dumpWindowHierarchy(boolean compressed) { return null; }
+        @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth) { return null; }
+        @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive) { return null; }
+        @Override public String takeScreenshot(String filename, float scale, int quality) throws NotImplementedException { return null; }
+        @Override public String takeScreenshot(float scale, int quality) throws NotImplementedException { return null; }
+        @Override public void freezeRotation(boolean freeze) {}
+        @Override public void setOrientation(String dir) throws NotImplementedException {}
+        @Override public String getLastTraversedText() { return null; }
+        @Override public void clearLastTraversedText() {}
+        @Override public boolean openNotification() throws NotImplementedException { return false; }
+        @Override public boolean openQuickSettings() throws NotImplementedException { return false; }
+        @Override public boolean hasWatcherTriggered(String watcherName) { return false; }
+        @Override public boolean hasAnyWatcherTriggered() { return false; }
+        @Override public void registerClickUiObjectWatcher(String name, Selector[] conditions, Selector target) {}
+        @Override public void registerPressKeyskWatcher(String name, Selector[] conditions, String[] keys) {}
+        @Override public void removeWatcher(String name) {}
+        @Override public void resetWatcherTriggers() {}
+        @Override public void runWatchers() {}
+        @Override public String[] getWatchers() { return new String[0]; }
+        @Override public boolean pressKey(String key) { return false; }
+        @Override public boolean pressKeyCode(int keyCode) { return false; }
+        @Override public boolean pressKeyCode(int keyCode, int metaState) { return false; }
+        @Override public void wakeUp() {}
+        @Override public void sleep() {}
+        @Override public boolean isScreenOn() { return false; }
+        @Override public void waitForIdle(long timeout) {}
+        @Override public boolean waitForWindowUpdate(String packageName, long timeout) { return false; }
+        @Override public void clearTextField(Selector obj) {}
+        @Override public String getText(Selector obj) { return null; }
+        @Override public boolean setText(Selector obj, String text) { return false; }
+        @Override public boolean click(Selector obj) { return false; }
+        @Override public boolean click(Selector obj, String corner) { return false; }
+        @Override public boolean clickAndWaitForNewWindow(Selector obj, long timeout) { return false; }
+        @Override public boolean longClick(Selector obj) { return false; }
+        @Override public boolean longClick(Selector obj, String corner) { return false; }
+        @Override public boolean dragTo(Selector obj, Selector destObj, int steps) throws NotImplementedException { return false; }
+        @Override public boolean dragTo(Selector obj, int destX, int destY, int steps) throws NotImplementedException { return false; }
+        @Override public boolean exist(Selector obj) { return false; }
+        @Override public ObjInfo objInfo(Selector obj) { return null; }
+        @Override public int count(Selector obj) { return 0; }
+        @Override public ObjInfo[] objInfoOfAllInstances(Selector obj) { return new ObjInfo[0]; }
+        @Override public boolean gesture(Selector obj, Point startPoint1, Point startPoint2, Point endPoint1, Point endPoint2, int steps) throws NotImplementedException { return false; }
+        @Override public boolean pinchIn(Selector obj, int percent, int steps) throws NotImplementedException { return false; }
+        @Override public boolean pinchOut(Selector obj, int percent, int steps) throws NotImplementedException { return false; }
+        @Override public boolean swipe(Selector obj, String dir, int steps) { return false; }
+        @Override public boolean swipe(Selector obj, String dir, float percent, int steps) { return false; }
+        @Override public boolean waitForExists(Selector obj, long timeout) { return false; }
+        @Override public boolean waitUntilGone(Selector obj, long timeout) { return false; }
+        @Override public boolean flingBackward(Selector obj, boolean isVertical) { return false; }
+        @Override public boolean flingForward(Selector obj, boolean isVertical) { return false; }
+        @Override public boolean flingToBeginning(Selector obj, boolean isVertical, int maxSwipes) { return false; }
+        @Override public boolean flingToEnd(Selector obj, boolean isVertical, int maxSwipes) { return false; }
+        @Override public boolean scrollBackward(Selector obj, boolean isVertical, int steps) { return false; }
+        @Override public boolean scrollForward(Selector obj, boolean isVertical, int steps) { return false; }
+        @Override public boolean scrollToBeginning(Selector obj, boolean isVertical, int maxSwipes, int steps) { return false; }
+        @Override public boolean scrollToEnd(Selector obj, boolean isVertical, int maxSwipes, int steps) { return false; }
+        @Override public boolean scrollTo(Selector obj, Selector targetObj, boolean isVertical) { return false; }
+        @Override public String childByText(Selector collection, Selector child, String text) { return null; }
+        @Override public String childByText(Selector collection, Selector child, String text, boolean allowScrollSearch) { return null; }
+        @Override public String childByDescription(Selector collection, Selector child, String text) { return null; }
+        @Override public String childByDescription(Selector collection, Selector child, String text, boolean allowScrollSearch) { return null; }
+        @Override public String childByInstance(Selector collection, Selector child, int instance) { return null; }
+        @Override public String getChild(String obj, Selector selector) { return null; }
+        @Override public String getFromParent(String obj, Selector selector) { return null; }
+        @Override public String getUiObject(Selector selector) { return null; }
+        @Override public void removeUiObject(String obj) {}
+        @Override public String[] getUiObjects() { return new String[0]; }
+        @Override public void clearTextField(String obj) {}
+        @Override public String getText(String obj) { return null; }
+        @Override public boolean setText(String obj, String text) { return false; }
+        @Override public boolean click(String obj) { return false; }
+        @Override public boolean click(String obj, String corner) { return false; }
+        @Override public boolean clickAndWaitForNewWindow(String obj, long timeout) { return false; }
+        @Override public boolean longClick(String obj) { return false; }
+        @Override public boolean longClick(String obj, String corner) { return false; }
+        @Override public boolean dragTo(String obj, Selector destObj, int steps) throws NotImplementedException { return false; }
+        @Override public boolean dragTo(String obj, int destX, int destY, int steps) throws NotImplementedException { return false; }
+        @Override public boolean exist(String obj) { return false; }
+        @Override public ObjInfo objInfo(String obj) { return null; }
+        @Override public boolean gesture(String obj, Point startPoint1, Point startPoint2, Point endPoint1, Point endPoint2, int steps) throws NotImplementedException { return false; }
+        @Override public boolean pinchIn(String obj, int percent, int steps) throws NotImplementedException { return false; }
+        @Override public boolean pinchOut(String obj, int percent, int steps) throws NotImplementedException { return false; }
+        @Override public boolean swipe(String obj, String dir, int steps) { return false; }
+        @Override public boolean waitForExists(String obj, long timeout) { return false; }
+        @Override public boolean waitUntilGone(String obj, long timeout) { return false; }
+        @Override public ConfiguratorInfo getConfigurator() throws NotImplementedException { return null; }
+        @Override public ConfiguratorInfo setConfigurator(ConfiguratorInfo info) throws NotImplementedException { return null; }
+        @Override public void setClipboard(String label, String text) {}
+        @Override public String getClipboard() { return null; }
+        @Override public void pasteClipboard() {}
+        @Override public void clearInputText() {}
+        @Override public boolean launchApp(String packageName) { return false; }
+        @Override public ShellCommandResult executeShellCommand(String command, long timeout) { return null; }
+    }
+
+    private JsonNode invokeJsonRpc(JsonRpcServer rpc, String method, String paramsJson) throws IOException {
+        String request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + paramsJson + "}";
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        rpc.handleRequest(new ByteArrayInputStream(request.getBytes(StandardCharsets.UTF_8)), os);
+        return MAPPER.readTree(os.toByteArray());
+    }
+
+    @Test
+    public void jsonRpcDispatchesOldAndNewCoordinateOverloadsWithoutAmbiguity() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertTrue(invokeJsonRpc(rpc, "click", "[100,200]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "click", "[100,200,500]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "click", "[100,200,100,2]").get("result").asBoolean());
+
+        assertTrue(invokeJsonRpc(rpc, "drag", "[10,20,30,40,15]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "drag", "[10,20,30,40,15,2]").get("result").asBoolean());
+
+        assertTrue(invokeJsonRpc(rpc, "swipe", "[10,20,30,40,15]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "swipe", "[10,20,30,40,15,2]").get("result").asBoolean());
+
+        assertTrue(invokeJsonRpc(rpc, "swipePoints", "[[10,20,30,40],15]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "swipePoints", "[[10,20,30,40],15,2]").get("result").asBoolean());
+
+        assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0,2]").get("result").asBoolean());
+
+        assertEquals(Arrays.asList(
+                "click2:100,200",
+                "click3:100,200,500",
+                "click4:100,200,100,2",
+                "drag5:10,20,30,40,15",
+                "drag6:10,20,30,40,15,2",
+                "swipe5:10,20,30,40,15",
+                "swipe6:10,20,30,40,15,2",
+                "swipePoints2:[10, 20, 30, 40],15",
+                "swipePoints3:[10, 20, 30, 40],15,2",
+                "inject4:0,10.5,20.5,0",
+                "inject5:0,10.5,20.5,0,2"
+        ), service.calls);
+    }
+
+    @Test
+    public void touchControllerFailsSafelyWhenSetDisplayIdUnavailableForSecondaryDisplay() {
+        List<Integer> injected = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectEventSync(android.view.InputEvent event) {
+                injected.add(1);
+                return true;
+            }
+        };
+
+        // On JVM against android.jar, InputEvent#setDisplayId is unavailable and returns false.
+        // Secondary display requests must fail safely without injecting onto display 0.
+        assertFalse(controller.touchDown(10f, 20f, 2));
+        assertFalse(controller.touchMove(15f, 25f, 2));
+        assertFalse(controller.touchUp(20f, 30f, 2));
+        assertFalse(controller.touchDown(10f, 20f, -1));
+        assertTrue(injected.isEmpty());
+
+        // Display 0 preserves existing behavior without requiring setDisplayId.
+        assertTrue(controller.touchDown(10f, 20f));
+        assertTrue(controller.touchMove(15f, 25f));
+        assertTrue(controller.touchUp(20f, 30f));
+        assertEquals(3, injected.size());
+    }
+
+    @Test
+    public void touchControllerAppliesRequestedDisplayIdBeforeInjection() {
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
+                events.add("obtain:" + action + "@" + x + "," + y);
+                return null;
+            }
+
+            @Override
+            boolean applyDisplayId(MotionEvent event, int displayId) {
+                events.add("setDisplayId:" + displayId);
+                return true;
+            }
+
+            @Override
+            boolean injectEventSync(android.view.InputEvent event) {
+                events.add("inject");
+                return true;
+            }
+        };
+
+        assertTrue(controller.touchDown(12f, 34f, 3));
+        assertTrue(controller.touchMove(56f, 78f, 3));
+        assertTrue(controller.touchUp(90f, 12f, 3));
+
+        assertEquals(Arrays.asList(
+                "obtain:" + MotionEvent.ACTION_DOWN + "@12.0,34.0",
+                "setDisplayId:3",
+                "inject",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@56.0,78.0",
+                "setDisplayId:3",
+                "inject",
+                "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0",
+                "setDisplayId:3",
+                "inject"
+        ), events);
+    }
+}

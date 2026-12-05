@@ -50,6 +50,12 @@ def enable_pretty_logging(level=logging.DEBUG):
 
     logger.setLevel(level)
 
+def _validate_display_id(display_id: int) -> int:
+    if isinstance(display_id, bool) or not isinstance(display_id, int) or display_id < 0:
+        raise ValueError(f"display_id must be a non-negative integer, got {display_id!r}")
+    return display_id
+
+
 class _Device(_BaseClient):
     __orientation = (  # device orientation
         (0, "natural", "n", 0), (1, "left", "l", 90),
@@ -231,21 +237,24 @@ class _Device(_BaseClient):
         obj: "Device" = self
 
         class _Touch(object):
-            def down(self, x, y):
+            def _inject(self, action: int, x, y, display_id: int):
+                _validate_display_id(display_id)
                 x, y = obj.pos_rel2abs(x, y)
-                obj.jsonrpc.injectInputEvent(ACTION_DOWN, x, y, 0)
+                if display_id == 0:
+                    obj.jsonrpc.injectInputEvent(action, x, y, 0)
+                else:
+                    obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
                 return self
 
-            def move(self, x, y):
-                x, y = obj.pos_rel2abs(x, y)
-                obj.jsonrpc.injectInputEvent(ACTION_MOVE, x, y, 0)
-                return self
+            def down(self, x, y, display_id: int = 0):
+                return self._inject(ACTION_DOWN, x, y, display_id)
 
-            def up(self, x, y):
+            def move(self, x, y, display_id: int = 0):
+                return self._inject(ACTION_MOVE, x, y, display_id)
+
+            def up(self, x, y, display_id: int = 0):
                 """ ACTION_UP x, y """
-                x, y = obj.pos_rel2abs(x, y)
-                obj.jsonrpc.injectInputEvent(ACTION_UP, x, y, 0)
-                return self
+                return self._inject(ACTION_UP, x, y, display_id)
 
             def sleep(self, seconds: float):
                 time.sleep(seconds)
@@ -253,37 +262,47 @@ class _Device(_BaseClient):
 
         return _Touch()
 
-    def click(self, x: Union[float, int], y: Union[float, int]):
+    def click(self, x: Union[float, int], y: Union[float, int], display_id: int = 0):
+        _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y)
         with self._operation_delay("click"):
-            self.jsonrpc.click(x, y)
+            if display_id == 0:
+                self.jsonrpc.click(x, y)
+            else:
+                self.jsonrpc.click(x, y, 100, display_id)
 
-    def double_click(self, x, y, duration=0.1):
+    def double_click(self, x, y, duration=0.1, display_id: int = 0):
         """
         double click position
         """
+        _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y)
-        self.touch.down(x, y).up(x, y)
+        self.touch.down(x, y, display_id=display_id).up(x, y, display_id=display_id)
         time.sleep(duration)
-        self.click(x, y)  # use click last is for htmlreport
+        self.click(x, y, display_id=display_id)  # use click last is for htmlreport
 
-    def long_click(self, x, y, duration: float = .5):
+    def long_click(self, x, y, duration: float = .5, display_id: int = 0):
         '''long click at arbitrary coordinates.
         
         Args:
             duration (float): seconds of pressed
         '''
+        _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y)
         with self._operation_delay("click"):
-            self.jsonrpc.click(x, y, int(duration*1000))
+            if display_id == 0:
+                self.jsonrpc.click(x, y, int(duration*1000))
+            else:
+                self.jsonrpc.click(x, y, int(duration*1000), display_id)
 
-    def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None, steps: Optional[int] = None):
+    def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None, steps: Optional[int] = None, display_id: int = 0):
         """
         Args:
             fx, fy: from position
             tx, ty: to position
             duration (float): duration
             steps: 1 steps is about 5ms, if set, duration will be ignore
+            display_id (int): target display ID
 
         Documents:
             uiautomator use steps instead of duration
@@ -292,6 +311,7 @@ class _Device(_BaseClient):
         Links:
             https://developer.android.com/reference/android/support/test/uiautomator/UiDevice.html#swipe%28int,%20int,%20int,%20int,%20int%29
         """
+        _validate_display_id(display_id)
         if duration is not None and steps is not None:
             warnings.warn("duration and steps can not be set at the same time, use steps", UserWarning)
             duration = None
@@ -305,17 +325,21 @@ class _Device(_BaseClient):
         tx, ty = rel2abs(tx, ty)
         steps = max(2, steps)  # step=1 has no swipe effect
         with self._operation_delay("swipe"):
-            return self.jsonrpc.swipe(fx, fy, tx, ty, steps)
+            if display_id == 0:
+                return self.jsonrpc.swipe(fx, fy, tx, ty, steps)
+            return self.jsonrpc.swipe(fx, fy, tx, ty, steps, display_id)
 
-    def swipe_points(self, points: List[Tuple[int, int]], duration: float = 0.5):
+    def swipe_points(self, points: List[Tuple[int, int]], duration: float = 0.5, display_id: int = 0):
         """
         Args:
             points: is point array containg at least one point object. eg [[200, 300], [210, 320]]
             duration: duration to inject between two points
+            display_id (int): target display ID
 
         Links:
             https://developer.android.com/reference/android/support/test/uiautomator/UiDevice.html#swipe(android.graphics.Point[], int)
         """
+        _validate_display_id(display_id)
         ppoints = []
         rel2abs = self.pos_rel2abs
         for p in points:
@@ -324,15 +348,20 @@ class _Device(_BaseClient):
             ppoints.append(y)
         # Each step execution is throttled to 5ms per step. So for a 100 steps, the swipe will take about 1/ 2 second to complete
         steps = int(duration / .005)
-        return self.jsonrpc.swipePoints(ppoints, steps)
+        if display_id == 0:
+            return self.jsonrpc.swipePoints(ppoints, steps)
+        return self.jsonrpc.swipePoints(ppoints, steps, display_id)
 
-    def drag(self, sx, sy, ex, ey, duration=0.5):
+    def drag(self, sx, sy, ex, ey, duration=0.5, display_id: int = 0):
         '''Swipe from one point to another point.'''
+        _validate_display_id(display_id)
         rel2abs = self.pos_rel2abs
         sx, sy = rel2abs(sx, sy)
         ex, ey = rel2abs(ex, ey)
         with self._operation_delay("drag"):
-            return self.jsonrpc.drag(sx, sy, ex, ey, int(duration * 200))
+            if display_id == 0:
+                return self.jsonrpc.drag(sx, sy, ex, ey, int(duration * 200))
+            return self.jsonrpc.drag(sx, sy, ex, ey, int(duration * 200), display_id)
 
     def press(self, key: Union[int, str], meta=None):
         """
