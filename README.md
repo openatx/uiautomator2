@@ -213,7 +213,7 @@ For more usage, refer to [XPath Interface Document](XPATH.md)
 
 - webview: https://github.com/YuYoungG/uiautomator2-webview
 - flutter: https://github.com/assassinaj602/u2_flutter - Flutter driver plugin, lets you locate and operate Flutter widgets (e.g., `flutter.find_by_key("submit_btn").tap()`) instead of the empty native view hierarchy. See [proposal #1191](https://github.com/openatx/uiautomator2/issues/1191).
-- manina: https://github.com/Manina-AI/uiautomator2-manina - find and tap elements by plain-language description from a screenshot (`Manina(d).click("blue Login button")`), for targets the view hierarchy can't reach: icon-only buttons, links inside a sentence, merged WebView nodes, canvases and charts. Real-phone [test report](https://github.com/Manina-AI/uiautomator2-manina/blob/main/docs/test-report.md). (Hosted API; paid key required, new accounts get $1 free credit; screenshots are uploaded.)
+- manina: https://github.com/Manina-AI/uiautomator2-manina - find and tap elements by plain-language description from a screenshot (`Manina(d).click("blue Login button")`), for targets the view hierarchy can't reach: icon-only buttons, links inside a sentence, merged WebView nodes, canvases and charts. Real-phone [test report](https://github.com/Manina-AI/uiautomator2-manina/blob/main/docs/test-report.md). (Hosted API; paid key required, top-ups from $5; screenshots are uploaded.)
 
 To maintain the project's simplicity and extensibility, future plugins will be integrated as third-party libraries.
 
