@@ -40,6 +40,7 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Base64OutputStream;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -205,21 +206,24 @@ public class AutomatorServiceImpl implements AutomatorService {
         // The original implementation got bug here.
         // when y >= getDiaplayHeight() return false, but getDisplayHeight() is not right in infinity display
         //  return device.click(x, y);
-        if (x < 0 || y < 0) {
-            return false;
-        }
-        touchController.touchDown(x, y);
-        SystemClock.sleep(100); // normally 100ms for click
-        return touchController.touchUp(x, y);
+        return click(x, y, 100L, Display.DEFAULT_DISPLAY);
     }
 
+    @Override
     public boolean click(int x, int y, long milliseconds) {
-        if (x < 0 || y < 0) {
+        return click(x, y, milliseconds, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean click(int x, int y, long milliseconds, int displayId) {
+        if (x < 0 || y < 0 || displayId < 0) {
             return false;
         }
-        touchController.touchDown(x, y);
+        if (!touchController.touchDown(x, y, displayId)) {
+            return false;
+        }
         SystemClock.sleep(milliseconds);
-        return touchController.touchUp(x, y);
+        return touchController.touchUp(x, y, displayId);
     }
 
     /**
@@ -235,7 +239,13 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean drag(int startX, int startY, int endX, int endY, int steps) throws NotImplementedException {
-        return device.drag(startX, startY, endX, endY, steps);
+        return drag(startX, startY, endX, endY, steps, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean drag(int startX, int startY, int endX, int endY, int steps, int displayId)
+            throws NotImplementedException {
+        return device.drag(startX, startY, endX, endY, steps, displayId);
     }
 
     /**
@@ -250,28 +260,43 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean swipe(int startX, int startY, int endX, int endY, int steps) {
-        return device.swipe(startX, startY, endX, endY, steps);
+        return swipe(startX, startY, endX, endY, steps, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean swipe(int startX, int startY, int endX, int endY, int steps, int displayId) {
+        return device.swipe(startX, startY, endX, endY, steps, displayId);
     }
 
     @Override
     public boolean swipePoints(int[] segments, int segmentSteps) {
+        return swipePoints(segments, segmentSteps, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean swipePoints(int[] segments, int segmentSteps, int displayId) {
         android.graphics.Point[] points = new android.graphics.Point[segments.length / 2];
         for (int i = 0; i < segments.length / 2; i++) {
             points[i] = new android.graphics.Point(segments[2 * i], segments[2 * i + 1]);
         }
-        return device.swipe(points, segmentSteps);
+        return device.swipe(points, segmentSteps, displayId);
     }
 
     // Multi touch is a little complicated
     @Override
     public boolean injectInputEvent(int action, float x, float y, int metaState) {
+        return injectInputEvent(action, x, y, metaState, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean injectInputEvent(int action, float x, float y, int metaState, int displayId) {
         switch (action) {
             case MotionEvent.ACTION_DOWN: // 0
-                return touchController.touchDown(x, y);
+                return touchController.touchDown(x, y, displayId);
             case MotionEvent.ACTION_MOVE: // 2
-                return touchController.touchMove(x, y);
+                return touchController.touchMove(x, y, displayId);
             case MotionEvent.ACTION_UP: // 1
-                return touchController.touchUp(x, y);
+                return touchController.touchUp(x, y, displayId);
             default:
                 return false;
         }

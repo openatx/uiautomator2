@@ -25,6 +25,7 @@ import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyCharacterMap;
@@ -36,6 +37,8 @@ import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 
 import java.util.concurrent.TimeoutException;
+
+import proxy.wrappers.InputManager;
 
 /**
  * The InteractionProvider is responsible for injecting user events such as touch events
@@ -241,22 +244,32 @@ class InteractionController {
     }
 
     boolean touchDown(int x, int y) {
+        return touchDown(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    boolean touchDown(int x, int y, int displayId) {
         mDownTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, mDownTime, MotionEvent.ACTION_DOWN, x, y);
-        return injectEventSync(event);
+        return createAndInjectMotionEvent(mDownTime, mDownTime, MotionEvent.ACTION_DOWN, x, y, displayId);
     }
 
     boolean touchUp(int x, int y) {
+        return touchUp(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    boolean touchUp(int x, int y, int displayId) {
         final long eventTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_UP, x, y);
+        boolean ret = createAndInjectMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_UP, x, y, displayId);
         mDownTime = 0;
-        return injectEventSync(event);
+        return ret;
     }
 
     private boolean touchMove(int x, int y) {
+        return touchMove(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    boolean touchMove(int x, int y, int displayId) {
         final long eventTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_MOVE, x, y);
-        return injectEventSync(event);
+        return createAndInjectMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_MOVE, x, y, displayId);
     }
 
     /**
@@ -314,6 +327,22 @@ class InteractionController {
      * @return true if the swipe executed successfully
      */
     public boolean swipe(int downX, int downY, int upX, int upY, int steps, boolean drag) {
+        return swipe(downX, downY, upX, upY, steps, drag, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Handle swipes/drags in any direction on the specified display.
+     * @param downX
+     * @param downY
+     * @param upX
+     * @param upY
+     * @param steps
+     * @param drag when true, the swipe becomes a drag swipe
+     * @param displayId the target display ID
+     * @return true if the swipe executed successfully
+     */
+    public boolean swipe(int downX, int downY, int upX, int upY, int steps, boolean drag,
+            int displayId) {
         boolean ret;
         int swipeSteps = steps;
         double xStep, yStep;
@@ -326,12 +355,15 @@ class InteractionController {
         yStep = ((double)(upY - downY)) / swipeSteps;
 
         // first touch starts exactly at the point requested
-        ret = touchDown(downX, downY);
+        ret = touchDown(downX, downY, displayId);
+        if (!ret) {
+            return false;
+        }
         SystemClock.sleep(MOTION_EVENT_INJECTION_DELAY_MILLIS);
         if (drag)
             SystemClock.sleep(LONG_PRESS_DURATION_MS);
         for(int i = 1; i < swipeSteps; i++) {
-            ret &= touchMove(downX + (int)(xStep * i), downY + (int)(yStep * i));
+            ret &= touchMove(downX + (int)(xStep * i), downY + (int)(yStep * i), displayId);
             if (!ret) {
                 break;
             }
@@ -343,7 +375,7 @@ class InteractionController {
         }
         if (drag)
             SystemClock.sleep(REGULAR_CLICK_LENGTH);
-        ret &= touchUp(upX, upY);
+        ret &= touchUp(upX, upY, displayId);
         return ret;
     }
 
@@ -354,6 +386,17 @@ class InteractionController {
      * @return true on success
      */
     public boolean swipe(Point[] segments, int segmentSteps) {
+        return swipe(segments, segmentSteps, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Performs a swipe between points in the Point array on the specified display.
+     * @param segments is Point array containing at least one Point object
+     * @param segmentSteps steps to inject between two Points
+     * @param displayId the target display ID
+     * @return true on success
+     */
+    public boolean swipe(Point[] segments, int segmentSteps, int displayId) {
         boolean ret;
         int swipeSteps = segmentSteps;
         double xStep, yStep;
@@ -367,7 +410,10 @@ class InteractionController {
             return false;
 
         // first touch starts exactly at the point requested
-        ret = touchDown(segments[0].x, segments[0].y);
+        ret = touchDown(segments[0].x, segments[0].y, displayId);
+        if (!ret) {
+            return false;
+        }
         SystemClock.sleep(MOTION_EVENT_INJECTION_DELAY_MILLIS);
         for(int seg = 0; seg < segments.length; seg++) {
             if(seg + 1 < segments.length) {
@@ -377,7 +423,7 @@ class InteractionController {
 
                 for(int i = 1; i < swipeSteps; i++) {
                     ret &= touchMove(segments[seg].x + (int)(xStep * i),
-                            segments[seg].y + (int)(yStep * i));
+                            segments[seg].y + (int)(yStep * i), displayId);
                     if (!ret) {
                         break;
                     }
@@ -389,7 +435,7 @@ class InteractionController {
                 }
             }
         }
-        ret &= touchUp(segments[segments.length - 1].x, segments[segments.length -1].y);
+        ret &= touchUp(segments[segments.length - 1].x, segments[segments.length -1].y, displayId);
         return ret;
     }
 
@@ -595,6 +641,36 @@ class InteractionController {
                 properties, pointerCoords, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
         ret &= injectEventSync(event);
         return ret;
+    }
+
+    private boolean createAndInjectMotionEvent(long downTime, long eventTime, int action,
+            float x, float y, int displayId) {
+        if (displayId < 0) {
+            Log.e(TAG, "Invalid display ID: " + displayId);
+            return false;
+        }
+        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y);
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            if (!applyDisplayId(event, displayId)) {
+                if (event != null) {
+                    event.recycle();
+                }
+                return false;
+            }
+        }
+        return injectEventSync(event);
+    }
+
+    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
+        return getMotionEvent(downTime, eventTime, action, x, y);
+    }
+
+    boolean applyDisplayId(MotionEvent event, int displayId) {
+        if (event == null) {
+            Log.e(TAG, "Cannot set display ID " + displayId + " on null MotionEvent");
+            return false;
+        }
+        return InputManager.setDisplayId(event, displayId);
     }
 
     /** Helper function to obtain a MotionEvent. */

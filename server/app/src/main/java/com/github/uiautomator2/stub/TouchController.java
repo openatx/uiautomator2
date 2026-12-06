@@ -7,12 +7,15 @@ import android.content.Context;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.MotionEvent;
 
 import androidx.test.uiautomator.Configurator;
+
+import proxy.wrappers.InputManager;
 
 public class TouchController {
     private static final String LOG_TAG = TouchController.class.getSimpleName();
@@ -34,36 +37,76 @@ public class TouchController {
         return pm.isScreenOn();
     }
 
-    private boolean injectEventSync(InputEvent event) {
+    boolean injectEventSync(InputEvent event) {
         return getUiAutomation().injectInputEvent(event, true);
     }
 
     public boolean touchDown(float x, float y) {
+        return touchDown(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    public boolean touchDown(float x, float y, int displayId) {
         if (DEBUG) {
-            Log.d(LOG_TAG, "touchDown (" + x + ", " + y + ")");
+            Log.d(LOG_TAG, "touchDown (" + x + ", " + y + ") displayId=" + displayId);
         }
         mDownTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, mDownTime, MotionEvent.ACTION_DOWN, x, y);
-        return injectEventSync(event);
+        return createAndInjectMotionEvent(mDownTime, mDownTime, MotionEvent.ACTION_DOWN, x, y, displayId);
     }
 
     public boolean touchUp(float x, float y) {
+        return touchUp(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    public boolean touchUp(float x, float y, int displayId) {
         if (DEBUG) {
-            Log.d(LOG_TAG, "touchUp (" + x + ", " + y + ")");
+            Log.d(LOG_TAG, "touchUp (" + x + ", " + y + ") displayId=" + displayId);
         }
         final long eventTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_UP, x, y);
+        boolean ret = createAndInjectMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_UP, x, y, displayId);
         mDownTime = 0;
-        return injectEventSync(event);
+        return ret;
     }
 
     public boolean touchMove(float x, float y) {
+        return touchMove(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    public boolean touchMove(float x, float y, int displayId) {
         if (DEBUG) {
-            Log.d(LOG_TAG, "touchMove (" + x + ", " + y + ")");
+            Log.d(LOG_TAG, "touchMove (" + x + ", " + y + ") displayId=" + displayId);
         }
         final long eventTime = SystemClock.uptimeMillis();
-        MotionEvent event = getMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_MOVE, x, y);
+        return createAndInjectMotionEvent(mDownTime, eventTime, MotionEvent.ACTION_MOVE, x, y, displayId);
+    }
+
+    private boolean createAndInjectMotionEvent(long downTime, long eventTime, int action,
+                                               float x, float y, int displayId) {
+        if (displayId < 0) {
+            Log.e(LOG_TAG, "Invalid display ID: " + displayId);
+            return false;
+        }
+        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y);
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            if (!applyDisplayId(event, displayId)) {
+                if (event != null) {
+                    event.recycle();
+                }
+                return false;
+            }
+        }
         return injectEventSync(event);
+    }
+
+    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
+        return getMotionEvent(downTime, eventTime, action, x, y);
+    }
+
+    boolean applyDisplayId(MotionEvent event, int displayId) {
+        if (event == null) {
+            Log.e(LOG_TAG, "Cannot set display ID " + displayId + " on null MotionEvent");
+            return false;
+        }
+        return InputManager.setDisplayId(event, displayId);
     }
 
     private static MotionEvent getMotionEvent(long downTime, long eventTime, int action,
