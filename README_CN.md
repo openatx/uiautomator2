@@ -206,7 +206,7 @@ sl.set_text("hello world") # 输入框输入 hello world
 
 - webview: https://github.com/YuYoungG/uiautomator2-webview
 - flutter: https://github.com/assassinaj602/u2_flutter - Flutter 驱动插件，可定位并操作 Flutter 组件（如 `flutter.find_by_key("submit_btn").tap()`），解决原生视图层无法识别 Flutter 组件的问题。参见 [proposal #1191](https://github.com/openatx/uiautomator2/issues/1191)。
-- manina: https://github.com/Manina-AI/uiautomator2-manina - 按截图用一句话描述找并点击元素（`Manina(d).click("蓝色的登录按钮")`），用于控件树够不到的目标：纯图标按钮、句子里的链接、WebView 里被合并的节点、画布和图表。附真机[测试报告](https://github.com/Manina-AI/uiautomator2-manina/blob/main/docs/test-report.zh-CN.md)。
+- manina: https://github.com/Manina-AI/uiautomator2-manina - 在截图上用一句话描述目标元素即可找到并点击（`Manina(d).click("蓝色的登录按钮")`），用于控件树够不到的目标：纯图标按钮、句子里的链接、WebView 里被合并的节点、画布和图表。附真机[测试报告](https://github.com/Manina-AI/uiautomator2-manina/blob/main/docs/test-report.zh-CN.md)。（云端 API，需付费 Key，新账户送 $1 免费额度；截图会上传。）
 
 为了保持项目的简洁与可扩展性，后续插件将以第三方库的形式接入。
 
