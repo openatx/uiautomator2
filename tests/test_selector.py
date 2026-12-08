@@ -100,6 +100,13 @@ def test_action_proxy_rejects_unknown_prop():
         obj.fling.diagonal
 
 
+def test_fling_to_rejects_unsupported_action():
+    obj, jsonrpc = make_ui_object(20.0)
+    with pytest.raises(ValueError, match="use scroll.to instead"):
+        obj.fling.to(text="Target")
+    jsonrpc.scrollTo.assert_not_called()
+
+
 def test_child_by_text_scroll_search_missing_exists_is_false():
     obj, jsonrpc = make_ui_object(20.0)
     jsonrpc.childByText.side_effect = make_not_found_error()

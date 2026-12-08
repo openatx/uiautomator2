@@ -138,6 +138,11 @@ class _ActionProxy(object):
 
 
 class _Fling(_ActionProxy):
+    def __getattr__(self, key):
+        if key == "to":
+            raise ValueError("fling does not support 'to'; use scroll.to instead")
+        return super().__getattr__(key)
+
     def __call__(self, max_swipes=500, **kwargs):
         if self.action == "forward":
             return self.jsonrpc.flingForward(self.selector, self._vertical)
@@ -586,7 +591,7 @@ class UiObject(object):
         """
         Args:
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
-            action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
+            action (str): one of "forward", "backward", "toBeginning", "toEnd"
         """
         return _Fling(self.jsonrpc, self.selector)
 
