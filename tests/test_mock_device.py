@@ -128,6 +128,33 @@ def test_selector_exists_and_info(d, fake):
     assert fake.last_rpc("objInfoOfAllInstances")[0]["className"] == "android.widget.TextView"
 
 
+def test_instance_selector_exists_and_info(d, fake):
+    """d(..., instance=N).exists must reflect the Nth match (#1241).
+
+    Only one "Settings" node is on screen. The device drops the instance for
+    flat selectors (BySelector cannot carry it), so exists() answers through
+    count() instead, which takes the UiSelector path.
+    """
+    rid = PACKAGE + ":id/settings"
+    assert d(resourceId=rid).count == 1
+    assert bool(d(resourceId=rid, instance=0).exists) is True
+    assert bool(d(resourceId=rid, instance=1).exists) is False
+    assert bool(d(resourceId=rid, instance=7).exists) is False
+    # exist() was never trusted: the answer came from count(), which takes
+    # the UiSelector path and therefore applies the instance
+    assert fake.rpc_calls_of("exist") == []
+    assert fake.last_rpc("count")[0]["instance"] == 7
+    assert d(className="android.widget.EditText", instance=0).exists
+    assert not d(className="android.widget.EditText", instance=1).exists
+    # without instance the fast exist() path stays in use
+    assert bool(d(resourceId=rid).exists) is True
+    assert fake.last_rpc("exist")[0]["resourceId"] == rid
+
+    # out-of-range instance keeps raising for actions that need the node
+    with pytest.raises(UiObjectNotFoundError):
+        d(resourceId=rid, instance=1).info
+
+
 def test_missing_element_info_raises(d):
     with pytest.raises(UiObjectNotFoundError):
         d(text="Missing").info

@@ -673,7 +673,14 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "objInfoOfAllInstances":
         return [_info(node) for node in device.select(params[0])]
     if method == "exist":
-        return len(device.select(params[0])) > 0
+        selector = params[0]
+        if not selector.get("childOrSibling"):
+            # The real server turns a flat selector into a BySelector, which
+            # cannot carry instance, so the instance is dropped and any single
+            # match answers True (issue #1241). A selector chain takes the
+            # UiSelector path, which does apply the instance.
+            selector = {k: v for k, v in selector.items() if k != "instance"}
+        return len(device.select(selector)) > 0
     if method == "count":
         return len(device.select(params[0]))
     if method == "waitForExists":
