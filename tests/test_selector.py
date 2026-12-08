@@ -79,6 +79,21 @@ def test_scroll_to_selector():
     assert jsonrpc.scrollTo.call_args.args[2] is False
 
 
+def test_fling_and_scroll_accept_horizontal():
+    # Covers all four `horizontal` calls shown in README.md.
+    obj, jsonrpc = make_ui_object(20.0)
+    obj.fling.horizontal.forward()
+    obj.fling.horizontal.toBeginning(max_swipes=1000)
+    obj.scroll.horizontal.forward(steps=100)
+    obj.scroll.horizontal.toBeginning(steps=100, max_swipes=1000)
+    assert jsonrpc.flingForward.call_args == call(obj.selector, False)
+    assert jsonrpc.flingToBeginning.call_args == call(
+        obj.selector, False, 1000)
+    assert jsonrpc.scrollForward.call_args == call(obj.selector, False, 100)
+    assert jsonrpc.scrollToBeginning.call_args == call(
+        obj.selector, False, 1000, 100)
+
+
 def test_action_proxy_rejects_unknown_prop():
     obj, _ = make_ui_object(20.0)
     with pytest.raises(ValueError):

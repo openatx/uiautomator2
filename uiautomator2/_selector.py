@@ -125,7 +125,7 @@ class _ActionProxy(object):
         self.action = 'forward'
 
     def __getattr__(self, key):
-        if key in ["horiz", "horizental", "horizentally"]:
+        if key in ["horizontal", "horiz", "horizental", "horizentally"]:
             self._vertical = False
             return self
         if key in ['vert', 'vertically', 'vertical']:
@@ -585,7 +585,7 @@ class UiObject(object):
     def fling(self):
         """
         Args:
-            dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
+            dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
         """
         return _Fling(self.jsonrpc, self.selector)
@@ -594,7 +594,7 @@ class UiObject(object):
     def scroll(self):
         """
         Args:
-            dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
+            dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
         """
         return _Scroll(self.jsonrpc, self.selector)
