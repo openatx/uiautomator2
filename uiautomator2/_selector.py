@@ -163,8 +163,6 @@ class _Fling(_ActionProxy):
 
 
 class _Scroll(_ActionProxy):
-    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd", "to")
-
     def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
         # More steps slows the swipe and prevents contents from being flung too far
         if self.action in ["forward", "backward"]:
