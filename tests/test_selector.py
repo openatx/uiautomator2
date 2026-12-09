@@ -104,7 +104,22 @@ def test_fling_to_rejects_unsupported_action():
     obj, jsonrpc = make_ui_object(20.0)
     with pytest.raises(ValueError, match="use scroll.to instead"):
         obj.fling.to(text="Target")
-    jsonrpc.scrollTo.assert_not_called()
+    jsonrpc.flingForward.assert_not_called()
+    jsonrpc.flingBackward.assert_not_called()
+    jsonrpc.flingToBeginning.assert_not_called()
+    jsonrpc.flingToEnd.assert_not_called()
+
+
+def test_fling_rejects_unsupported_action_on_call():
+    obj, jsonrpc = make_ui_object(20.0)
+    fling = obj.fling
+    fling.action = "to"
+    with pytest.raises(ValueError, match="unsupported fling action 'to'"):
+        fling()
+    jsonrpc.flingForward.assert_not_called()
+    jsonrpc.flingBackward.assert_not_called()
+    jsonrpc.flingToBeginning.assert_not_called()
+    jsonrpc.flingToEnd.assert_not_called()
 
 
 def test_child_by_text_scroll_search_missing_exists_is_false():

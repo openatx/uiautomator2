@@ -154,6 +154,8 @@ class _Fling(_ActionProxy):
         elif self.action == "toEnd":
             return self.jsonrpc.flingToEnd(self.selector, self._vertical,
                                            max_swipes)
+        else:
+            raise ValueError("unsupported fling action %r" % self.action)
 
 
 class _Scroll(_ActionProxy):
