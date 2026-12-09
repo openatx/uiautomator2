@@ -118,6 +118,8 @@ class _ActionProxy(object):
     ``d(text="x").scroll.vert.toEnd()`` reads as one expression.
     """
 
+    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd", "to")
+
     def __init__(self, jsonrpc, selector):
         self.jsonrpc = jsonrpc
         self.selector = selector
@@ -131,13 +133,15 @@ class _ActionProxy(object):
         if key in ['vert', 'vertically', 'vertical']:
             self._vertical = True
             return self
-        if key in ["forward", "backward", "toBeginning", "toEnd", "to"]:
+        if key in self._ACTIONS:
             self.action = key
             return self
         raise ValueError("invalid prop %s" % key)
 
 
 class _Fling(_ActionProxy):
+    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd")
+
     def __getattr__(self, key):
         if key == "to":
             raise ValueError("fling does not support 'to'; use scroll.to instead")
@@ -159,6 +163,8 @@ class _Fling(_ActionProxy):
 
 
 class _Scroll(_ActionProxy):
+    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd", "to")
+
     def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
         # More steps slows the swipe and prevents contents from being flung too far
         if self.action in ["forward", "backward"]:
