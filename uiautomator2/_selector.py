@@ -197,6 +197,17 @@ class UiObject(object):
         return self.session.wait_timeout
 
     @property
+    def _display_id(self):
+        return self.selector.get("displayId")
+
+    def _session_call(self, name, *args, **kwargs):
+        # A selector can carry displayId while the session is the unscoped
+        # device, so coordinate actions need the same display as the lookup.
+        if self._display_id is not None:
+            kwargs["display_id"] = self._display_id
+        return getattr(self.session, name)(*args, **kwargs)
+
+    @property
     def exists(self):
         '''check if the object exists in current window.'''
         return Exists(self)
@@ -211,6 +222,8 @@ class UiObject(object):
         return self.jsonrpc.objInfoOfAllInstances(self.selector)
 
     def screenshot(self, display_id: Optional[int] = None) -> Image.Image:
+        if display_id is None:
+            display_id = self._display_id
         im = self.session.screenshot(display_id=display_id)
         return im.crop(self.bounds())
 
@@ -231,7 +244,7 @@ class UiObject(object):
         # self.jsonrpc.click(self.selector)
         self.must_wait(timeout=timeout)
         x, y = self.center(offset=offset)
-        self.session.click(x, y)
+        self._session_call("click", x, y)
 
     def bounds(self) -> Tuple[int, int, int, int]:
         """
@@ -298,7 +311,7 @@ class UiObject(object):
         #     return self.jsonrpc.longClick(self.selector)
         self.must_wait(timeout=timeout)
         x, y = self.center()
-        return self.session.long_click(x, y, duration)
+        return self._session_call("long_click", x, y, duration)
 
     def drag_to(self, *args, **kwargs):
         duration = kwargs.pop('duration', 0.5)
@@ -306,15 +319,19 @@ class UiObject(object):
         self.must_wait(timeout=timeout)
 
         steps = int(duration * 200)
+        display_id = self._display_id
         if len(args) >= 2 or "x" in kwargs or "y" in kwargs:
 
             def drag2xy(x, y):
-                x, y = self.session.pos_rel2abs(x,
-                                                y)  # convert percent position
+                x, y = self.session.pos_rel2abs(
+                    x, y, display_id=display_id)  # convert percent position
                 return self.jsonrpc.dragTo(self.selector, x, y, steps)
 
             return drag2xy(*args, **kwargs)
-        return self.jsonrpc.dragTo(self.selector, Selector(**kwargs), steps)
+        dest_selector = Selector(**kwargs)
+        if display_id is not None and "displayId" not in dest_selector:
+            dest_selector["displayId"] = display_id
+        return self.jsonrpc.dragTo(self.selector, dest_selector, steps)
 
     def swipe(self, direction, steps=10):
         """
@@ -337,13 +354,13 @@ class UiObject(object):
         lx, ly, rx, ry = bounds['left'], bounds['top'], bounds['right'], bounds['bottom'] # yapf: disable
         cx, cy = (lx + rx) // 2, (ly + ry) // 2
         if direction == 'up':
-            self.session.swipe(cx, cy, cx, ly, steps=steps)
+            self._session_call("swipe", cx, cy, cx, ly, steps=steps)
         elif direction == 'down':
-            self.session.swipe(cx, cy, cx, ry - 1, steps=steps)
+            self._session_call("swipe", cx, cy, cx, ry - 1, steps=steps)
         elif direction == 'left':
-            self.session.swipe(cx, cy, lx, cy, steps=steps)
+            self._session_call("swipe", cx, cy, lx, cy, steps=steps)
         elif direction == 'right':
-            self.session.swipe(cx, cy, rx - 1, cy, steps=steps)
+            self._session_call("swipe", cx, cy, rx - 1, cy, steps=steps)
 
         # return self.jsonrpc.swipe(self.selector, direction, percent, steps)
 
@@ -353,10 +370,10 @@ class UiObject(object):
         Usage:
         d().gesture(startPoint1, startPoint2, endPoint1, endPoint2, steps)
         '''
-        rel2abs = self.session.pos_rel2abs
+        display_id = self._display_id
 
         def point(x=0, y=0):
-            x, y = rel2abs(x, y)
+            x, y = self.session.pos_rel2abs(x, y, display_id=display_id)
             return {"x": x, "y": y}
 
         def ctp(pt):

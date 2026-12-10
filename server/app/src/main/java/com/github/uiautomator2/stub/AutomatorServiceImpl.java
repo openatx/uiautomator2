@@ -1362,16 +1362,17 @@ public class AutomatorServiceImpl implements AutomatorService {
         return scrollable.scrollIntoView(targetObj.toUiSelector());
     }
 
+    /** Resolve a selector on the display it was built for. */
+    private UiObject findObject(Selector selector) {
+        return device.findObject(selector.toUiSelector(), selector.getDisplayId());
+    }
+
     /**
      * Name an UiObject and cache it.
      *
      * @param obj UiObject
      * @return the name of the UiObject
      */
-    private UiObject findObject(Selector selector) {
-        return device.findObject(selector.toUiSelector(), selector.getDisplayId());
-    }
-
     private String addUiObject(UiObject obj) {
         String key = UUID.randomUUID().toString();
         uiObjects.put(key, obj);

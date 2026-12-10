@@ -605,6 +605,57 @@ def test_display_handle_hierarchy_selector_and_xpath(d, fake):
     assert fake.last_rpc("click") == [360, 150, 100, 5]
 
 
+def test_display_selector_actions_inject_on_target_display(d, fake):
+    el = d(text="Secondary", displayId=5)
+    el.click()
+    assert fake.last_rpc("click") == [360, 150, 100, 5]
+
+    el.long_click(duration=0.4)
+    assert fake.last_rpc("click") == [360, 150, 400, 5]
+
+    el.swipe("left", steps=5)
+    assert fake.last_rpc("swipe") == [360, 150, 40, 150, 5, 5]
+
+    el.drag_to(0.5, 0.5, duration=0.01)
+    assert fake.last_rpc("dragTo") == [el.selector, 360, 640, 2]
+    el.drag_to(text="Secondary", duration=0.01)
+    assert fake.last_rpc("dragTo")[1]["displayId"] == 5
+
+    el.gesture((0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5))
+    assert fake.last_rpc("gesture")[1:3] == [{"x": 360, "y": 640},
+                                             {"x": 360, "y": 640}]
+
+
+def test_display_proxy_forwards_settings_and_caches_xpath(d):
+    disp = d.display(5)
+    disp.wait_timeout = 7
+    assert d.wait_timeout == 7
+    assert disp.xpath is disp.xpath
+    disp.xpath.global_set("timeout", 3)
+    assert d.wait_timeout == 3
+
+
+def test_displays_only_rewrites_method_not_found(d, monkeypatch):
+    class FailingRPC:
+        def __init__(self, message):
+            self.message = message
+
+        def getDisplays(self):
+            raise RPCUnknownError(self.message)
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc",
+        property(lambda self: FailingRPC("Unknown RPC error: -32601 Method not found")))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.displays()
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc",
+        property(lambda self: FailingRPC("Unknown RPC error: -32603 server failure")))
+    with pytest.raises(RPCUnknownError, match="-32603"):
+        d.displays()
+
+
 def test_display_handle_keys_and_text(d, fake):
     disp = d.display(5)
     assert disp.press("back") is True
@@ -622,8 +673,36 @@ def test_display_handle_keys_and_text(d, fake):
     assert disp(className="android.widget.EditText").get_text() == ""
 
 
+def test_display_send_keys_falls_back_to_editable_node(d, fake):
+    field = next(node for node in fake.nodes(5)
+                 if node.get("resource-id") == PACKAGE + ":id/secondary_input")
+    field["focused"] = "false"
+
+    d.display(5).send_keys("fallback")
+    assert d.display(5)(resourceId=PACKAGE + ":id/secondary_input").get_text() == "fallback"
+    # The fallback field was clicked on display 5 before ACTION_SET_TEXT.
+    assert fake.last_rpc("click") == [360, 350, 100, 5]
+
+
 def test_display_handle_app_start_adds_display_option(d, fake):
     d.display(5).app_start(PACKAGE, activity=MAIN_ACTIVITY)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", "5", "-n",
+        "%s/%s" % (PACKAGE, MAIN_ACTIVITY),
+    ] in fake.shell_calls
+
+
+def test_display_handle_app_start_avoids_monkey_without_activity(d, fake):
+    d.display(5).app_start(PACKAGE, use_monkey=True)
+    assert not any(call and call[0] == "monkey" for call in fake.shell_calls)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", "5", PACKAGE,
+    ] in fake.shell_calls
+
+    d.display(5).app_start(PACKAGE, activity=MAIN_ACTIVITY, use_monkey=True)
+    assert not any(call and call[0] == "monkey" for call in fake.shell_calls)
     assert [
         "am", "start", "-a", "android.intent.action.MAIN", "-c",
         "android.intent.category.LAUNCHER", "--display", "5", "-n",

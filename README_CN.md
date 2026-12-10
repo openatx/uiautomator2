@@ -542,8 +542,14 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
+    第一个 `EditText`，不依赖全局 IME 的焦点；
+    `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，
+    因为 ACTION_SET_TEXT 不要求焦点。
+
     `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
-    `--display`，强制停止没有屏幕参数。
+    `--display`，强制停止没有屏幕参数。指定 display 时，`app_start` 不会走
+    无法选择屏幕的 monkey 回退，而是使用 `am start --display`。
 
 * Open notification or quick settings
 

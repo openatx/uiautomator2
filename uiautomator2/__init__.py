@@ -99,9 +99,14 @@ class _Device(_BaseClient):
         try:
             return self.jsonrpc.getDisplays()
         except RPCUnknownError as e:
+            # Only a missing RPC means the APK is too old. A server-side
+            # failure must keep its own message instead of suggesting an
+            # unrelated reinstall.
+            if "-32601" not in str(e) and "Method not found" not in str(e):
+                raise
             raise RPCUnknownError(
                 "getDisplays is not supported by the installed u2.apk; "
-                "upgrade it with `python -m uiautomator2 init`", e) from e
+                "upgrade it with `python -m uiautomator2 init`") from e
 
     def display(self, display_id: int) -> "DisplayProxy":
         """Return a device handle scoped to one display.
@@ -523,26 +528,45 @@ class _Device(_BaseClient):
         '''
         self.jsonrpc.setClipboard(label, text)
     
+    def _display_text_field(self, display_id: int) -> UiObject:
+        """Return an editable node on display_id, focusing a fallback field."""
+        display = self.display(display_id)
+        field = display(focused=True)
+        if field.exists:
+            return field
+        field = display(className="android.widget.EditText")
+        if not field.exists:
+            raise UiObjectNotFoundError({
+                "code": -32002,
+                "data": f"display {display_id} has no focused editable node or EditText",
+                "method": "send_keys",
+            })
+        # ACTION_SET_TEXT works without focus, but a click mirrors the default
+        # send_keys target and lets the app bring up its keyboard.
+        field.click()
+        return field
+
     def clear_text(self, display_id: int = 0):
         """ clear input text """
         _validate_display_id(display_id)
         if display_id:
-            return self.display(display_id)(focused=True).set_text(None)
+            return self._display_text_field(display_id).set_text(None)
         self.jsonrpc.clearInputText()
     
     def send_keys(self, text: str, display_id: int = 0):
         """
-        send text to focused input area
-        
+        send text to the focused input area
+
         Args:
             text: input text
             display_id (int): target display. The global IME cannot target a
-                display, so a secondary display goes through ACTION_SET_TEXT on
-                its focused editable node instead.
+                display, so a secondary display writes ACTION_SET_TEXT to its
+                focused editable node, falling back to the first EditText on
+                that display. A direct set_text() needs neither focus nor IME.
         """
         _validate_display_id(display_id)
         if display_id:
-            return self.display(display_id)(focused=True).set_text(text)
+            return self._display_text_field(display_id).set_text(text)
         # 使用el =self(focused=True); el.set_text(el.get_text()+text)不可取
         # 因为placeholder中的文字也会加进去
         previous = self.clipboard
@@ -789,8 +813,9 @@ class _AppMixIn(AbstractShell):
         Args:
             package_name (str): package name
             activity (str): app activity; resolves the launcher activity when omitted
-            stop (bool): Stop app before starting the activity. (require activity)
-            use_monkey (bool): force monkey launch; also used if launcher resolution fails
+            stop (bool): stop the package first with app_stop(); that is package-wide
+            use_monkey (bool): force monkey launch; ignored for a non-None
+                display_id because monkey cannot target a display
             wait (bool): wait until app started. default False
             display_id (int): start the activity on this display (am start --display)
         """
@@ -811,10 +836,23 @@ class _AppMixIn(AbstractShell):
                 if separator and package == package_name and resolved_activity:
                     activity = resolved_activity
 
-        if use_monkey or not activity:
+        if (use_monkey or not activity) and display_id is None:
             self.shell([
                 'monkey', '-p', package_name, '-c',
                 'android.intent.category.LAUNCHER', '1'
+            ])
+            if wait:
+                self.app_wait(package_name)
+            return
+
+        if not activity:
+            # Only reachable when display_id is set. monkey has no display
+            # option, so resolve the launcher intent through am instead of
+            # silently launching on the default screen.
+            self.shell([
+                'am', 'start', '-a', 'android.intent.action.MAIN', '-c',
+                'android.intent.category.LAUNCHER', '--display',
+                str(display_id), package_name,
             ])
             if wait:
                 self.app_wait(package_name)
@@ -1165,11 +1203,21 @@ class DisplayProxy:
 
     def __init__(self, device: Device, display_id: int):
         _validate_display_id(display_id)
-        self._device = device
-        self.display_id = display_id
+        object.__setattr__(self, "_device", device)
+        object.__setattr__(self, "display_id", display_id)
 
     def __getattr__(self, name):
+        if name == "_device":
+            raise AttributeError(name)
         return getattr(self._device, name)
+
+    def __setattr__(self, name, value):
+        # Writes such as ``screen.wait_timeout = 5`` must reach the wrapped
+        # device, otherwise only the short-lived proxy changes.
+        if name in ("_device", "display_id") or name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._device, name, value)
 
     def __call__(self, **kwargs) -> UiObject:
         # Display 0 is the server default: leave the selector payload alone so
@@ -1212,29 +1260,39 @@ class DisplayProxy:
                                            root_in_active=root_in_active,
                                            display_id=display_id)
 
-    def click(self, x, y):
-        return self._device.click(x, y, display_id=self.display_id)
+    def click(self, x, y, display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.click(x, y, display_id=target)
 
-    def double_click(self, x, y, duration=0.1):
+    def double_click(self, x, y, duration=0.1,
+                     display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
         return self._device.double_click(x, y, duration,
-                                         display_id=self.display_id)
+                                         display_id=target)
 
-    def long_click(self, x, y, duration: float = .5):
+    def long_click(self, x, y, duration: float = .5,
+                   display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
         return self._device.long_click(x, y, duration,
-                                       display_id=self.display_id)
+                                       display_id=target)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None,
-              steps: Optional[int] = None):
+              steps: Optional[int] = None, display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
         return self._device.swipe(fx, fy, tx, ty, duration=duration, steps=steps,
-                                  display_id=self.display_id)
+                                  display_id=target)
 
-    def swipe_points(self, points, duration: float = 0.5):
+    def swipe_points(self, points, duration: float = 0.5,
+                     display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
         return self._device.swipe_points(points, duration=duration,
-                                         display_id=self.display_id)
+                                         display_id=target)
 
-    def drag(self, sx, sy, ex, ey, duration=0.5):
+    def drag(self, sx, sy, ex, ey, duration=0.5,
+             display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
         return self._device.drag(sx, sy, ex, ey, duration=duration,
-                                 display_id=self.display_id)
+                                 display_id=target)
 
     @property
     def touch(self):
@@ -1283,7 +1341,7 @@ class DisplayProxy:
                                       stop=stop, use_monkey=use_monkey,
                                       display_id=self.display_id)
 
-    @property
+    @cached_property
     def xpath(self):
         return xpath.XPathEntry(self)
 

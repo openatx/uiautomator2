@@ -550,8 +550,15 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    `send_keys` on a secondary display writes to its focused editable node and
+    falls back to the first `EditText` on that screen; it does not depend on
+    the global IME focus. `screen(className="android.widget.EditText").set_text(...)`
+    also works directly because ACTION_SET_TEXT does not require focus.
+
     `app_stop(package)` is still package-level: Android only has `--display`
-    for starting an activity, not for force-stopping a package.
+    for starting an activity, not for force-stopping a package. When a display
+    is given, `app_start` always uses `am start --display` instead of the
+    monkey fallback, which cannot choose a display.
 
 * Open notification or quick settings
 
