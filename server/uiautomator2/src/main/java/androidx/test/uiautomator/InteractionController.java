@@ -176,9 +176,14 @@ class InteractionController {
      * @return true if the click executed successfully
      */
     public boolean clickNoSync(int x, int y) {
-        if (touchDown(x, y)) {
+        return clickNoSync(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Clicks at coordinates on {@code displayId} without waiting for device idle. */
+    public boolean clickNoSync(int x, int y, int displayId) {
+        if (touchDown(x, y, displayId)) {
             SystemClock.sleep(REGULAR_CLICK_LENGTH);
-            return touchUp(x, y);
+            return touchUp(x, y, displayId);
         }
         return false;
     }
@@ -193,7 +198,12 @@ class InteractionController {
      * @return true if events are received, else false if timeout.
      */
     public boolean clickAndSync(final int x, final int y, long timeout) {
-        return runAndWaitForEvents(() -> clickNoSync(x, y), new WaitForAnyEventPredicate(
+        return clickAndSync(x, y, timeout, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Clicks on {@code displayId} and waits for any content/selection event. */
+    public boolean clickAndSync(final int x, final int y, long timeout, int displayId) {
+        return runAndWaitForEvents(() -> clickNoSync(x, y, displayId), new WaitForAnyEventPredicate(
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED |
                 AccessibilityEvent.TYPE_VIEW_SELECTED), timeout) != null;
     }
@@ -208,7 +218,13 @@ class InteractionController {
      * @return true if both events occurred in the expected order
      */
     public boolean clickAndWaitForNewWindow(final int x, final int y, long timeout) {
-        return runAndWaitForEvents(() -> clickNoSync(x, y), new WaitForAllEventPredicate(
+        return clickAndWaitForNewWindow(x, y, timeout, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Clicks on {@code displayId} and waits for a window state + content change. */
+    public boolean clickAndWaitForNewWindow(final int x, final int y, long timeout,
+            int displayId) {
+        return runAndWaitForEvents(() -> clickNoSync(x, y, displayId), new WaitForAllEventPredicate(
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED |
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED), timeout) != null;
     }
@@ -221,9 +237,14 @@ class InteractionController {
      * @return true if successful.
      */
     public boolean longTapNoSync(int x, int y) {
-        if (touchDown(x, y)) {
+        return longTapNoSync(x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Long presses on {@code displayId} without waiting for device idle. */
+    public boolean longTapNoSync(int x, int y, int displayId) {
+        if (touchDown(x, y, displayId)) {
             SystemClock.sleep(LONG_PRESS_DURATION_MS);
-            return touchUp(x, y);
+            return touchUp(x, y, displayId);
         }
         return false;
     }
@@ -238,9 +259,15 @@ class InteractionController {
      * @return true if events are received, else false if timeout.
      */
     public boolean longTapAndSync(final int x, final int y, long timeout) {
-        return runAndWaitForEvents(() -> longTapNoSync(x, y), new WaitForAnyEventPredicate(
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED |
-                AccessibilityEvent.TYPE_VIEW_SELECTED), timeout) != null;
+        return longTapAndSync(x, y, timeout, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Long presses on {@code displayId} and waits for any content/selection event. */
+    public boolean longTapAndSync(final int x, final int y, long timeout, int displayId) {
+        return runAndWaitForEvents(() -> longTapNoSync(x, y, displayId),
+                new WaitForAnyEventPredicate(
+                        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED |
+                        AccessibilityEvent.TYPE_VIEW_SELECTED), timeout) != null;
     }
 
     boolean touchDown(int x, int y) {
@@ -314,6 +341,11 @@ class InteractionController {
      */
     public boolean swipe(int downX, int downY, int upX, int upY, int steps) {
         return swipe(downX, downY, upX, upY, steps, false /*drag*/);
+    }
+
+    /** Handle swipes on the specified display. */
+    public boolean swipe(int downX, int downY, int upX, int upY, int steps, int displayId) {
+        return swipe(downX, downY, upX, upY, steps, false /*drag*/, displayId);
     }
 
     /**
@@ -466,6 +498,10 @@ class InteractionController {
         return sendKeys(new int[]{keyCode}, metaState);
     }
 
+    public boolean sendKey(int keyCode, int metaState, int displayId) {
+        return sendKeys(new int[]{keyCode}, metaState, displayId);
+    }
+
     /**
      * Send multiple keys
      *
@@ -474,12 +510,24 @@ class InteractionController {
      * @return true if keys are sent.
      */
     public boolean sendKeys(int[] keyCodes, int metaState) {
+        return sendKeys(keyCodes, metaState, Display.DEFAULT_DISPLAY);
+    }
+
+    /**
+     * Send multiple keys to one display.
+     *
+     * @param keyCodes array of keycode
+     * @param metaState the pressed state of key modifiers
+     * @param displayId the target display ID
+     * @return true if keys are sent.
+     */
+    public boolean sendKeys(int[] keyCodes, int metaState, int displayId) {
         final long eventTime = SystemClock.uptimeMillis();
         for (int keyCode : keyCodes) {
             KeyEvent downEvent = new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN,
                     keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                     InputDevice.SOURCE_KEYBOARD);
-            if (!injectEventSync(downEvent)) {
+            if (!injectKeyEvent(downEvent, displayId)) {
                 return false;
             }
         }
@@ -487,11 +535,19 @@ class InteractionController {
             KeyEvent upEvent = new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_UP,
                     keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                     InputDevice.SOURCE_KEYBOARD);
-            if (!injectEventSync(upEvent)) {
+            if (!injectKeyEvent(upEvent, displayId)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private boolean injectKeyEvent(InputEvent event, int displayId) {
+        if (displayId != Display.DEFAULT_DISPLAY && !InputManager.setDisplayId(event, displayId)) {
+            Log.e(TAG, "Cannot associate display id " + displayId + " to a key event");
+            return false;
+        }
+        return injectEventSync(event);
     }
 
     /**

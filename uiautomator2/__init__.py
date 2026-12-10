@@ -72,10 +72,53 @@ class _Device(_BaseClient):
         self.shell(f"settings put system pointer_location {int(pointer_location)}")
         self.shell(f"settings put system show_touches {int(show_touches)}")
 
-    def window_size(self):
-        """ return (width, height) """
-        w, h = self._dev.window_size()
-        return w, h
+    def window_size(self, display_id: Optional[int] = None):
+        """Return (width, height) of a display.
+
+        Args:
+            display_id (int): target display. None or 0 uses the physical
+                display (no extra RPC); a secondary display is resolved through
+                getDisplays().
+        """
+        if display_id is None or display_id == 0:
+            w, h = self._dev.window_size()
+            return w, h
+        _validate_display_id(display_id)
+        displays = self.displays()
+        for display in displays:
+            if display["id"] == display_id:
+                return display["width"], display["height"]
+        raise ValueError(f"display {display_id} not found, available: "
+                         f"{[display['id'] for display in displays]}")
+
+    def displays(self) -> List[Dict[str, int]]:
+        """List displays as ``[{"id": 0, "width": 1080, "height": 2400}, ...]``.
+
+        Requires a u2.apk that knows ``getDisplays``.
+        """
+        try:
+            return self.jsonrpc.getDisplays()
+        except RPCUnknownError as e:
+            # Only a missing RPC means the APK is too old. A server-side
+            # failure must keep its own message instead of suggesting an
+            # unrelated reinstall.
+            if "-32601" not in str(e) and "Method not found" not in str(e):
+                raise
+            raise RPCUnknownError(
+                "getDisplays is not supported by the installed u2.apk; "
+                "upgrade it with `python -m uiautomator2 init`") from e
+
+    def display(self, display_id: int) -> "DisplayProxy":
+        """Return a device handle scoped to one display.
+
+        All coordinate gestures, hierarchy dumps, selectors, xpath, key events,
+        text input and app starts on the handle default to ``display_id``.
+
+        Example:
+            d.display(5).click(0.5, 0.5)
+            d.display(5)(text="Login").click()
+        """
+        return DisplayProxy(self, display_id)
 
     def screenshot(self, filename: Optional[str] = None, format="pillow", display_id: Optional[int] = None, quality: Optional[int] = 80):
         """
@@ -124,7 +167,7 @@ class _Device(_BaseClient):
             return
         return image_convert(pil_img, format)
         
-    def dump_hierarchy(self, compressed=False, pretty=False, max_depth: Optional[int] = None, root_in_active: Optional[bool] = None) -> str:
+    def dump_hierarchy(self, compressed=False, pretty=False, max_depth: Optional[int] = None, root_in_active: Optional[bool] = None, display_id: Optional[int] = None) -> str:
         """
         Dump window hierarchy
 
@@ -133,14 +176,18 @@ class _Device(_BaseClient):
             pretty (bool): pretty print xml
             max_depth (int): max depth of hierarchy
             root_in_active (bool): dump only the active window root when set
+            display_id (int): dump the hierarchy of this display instead of the
+                default one (Android 11+)
 
         Returns:
             xml content
         """
+        if display_id is not None:
+            _validate_display_id(display_id)
         try:
             if max_depth is None:
                 max_depth = self.settings['max_depth']
-            content = self._do_dump_hierarchy(compressed, max_depth, root_in_active)
+            content = self._do_dump_hierarchy(compressed, max_depth, root_in_active, display_id)
         except HierarchyEmptyError: # pragma: no cover
             logger.warning("dump empty, return empty xml")
             content = '<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?>\r\n<hierarchy rotation="0" />'
@@ -152,10 +199,13 @@ class _Device(_BaseClient):
         return content
 
     @retry(HierarchyEmptyError, tries=3, delay=1)
-    def _do_dump_hierarchy(self, compressed=False, max_depth=None, root_in_active: Optional[bool] = None) -> str:
+    def _do_dump_hierarchy(self, compressed=False, max_depth=None, root_in_active: Optional[bool] = None, display_id: Optional[int] = None) -> str:
         if max_depth is None:
             max_depth = 50
-        if root_in_active is None:
+        if display_id:
+            content = self.jsonrpc.dumpWindowHierarchy(compressed, max_depth,
+                                                       bool(root_in_active), display_id)
+        elif root_in_active is None:
             content = self.jsonrpc.dumpWindowHierarchy(compressed, max_depth)
         else:
             content = self.jsonrpc.dumpWindowHierarchy(compressed, max_depth, root_in_active)
@@ -184,28 +234,27 @@ class _Device(_BaseClient):
             self.settings["wait_timeout"] = seconds
         return self.settings['wait_timeout']
 
-    @property
-    def pos_rel2abs(self):
+    def pos_rel2abs(self, x, y, display_id: Optional[int] = None):
+        """Convert percent coordinates to pixels using the target display size.
+
+        A display may be smaller than the physical screen (a VirtualDisplay often
+        is), so resolving a relative coordinate against the default display would
+        inject the event at the wrong place. Absolute coordinates skip the
+        getDisplays() round trip.
         """
-        returns a function which can convert percent size to pixel size
-        """
-        size = []
+        assert x >= 0
+        assert y >= 0
 
-        def _convert(x, y):
-            assert x >= 0
-            assert y >= 0
-
-            if (x < 1 or y < 1) and not size:
-                size.extend(
-                    self.window_size())  # size will be [width, height]
-
+        if x < 1 or y < 1:
+            if display_id:
+                size = self.window_size(display_id)
+            else:
+                size = self.window_size()
             if x < 1:
                 x = int(size[0] * x)
             if y < 1:
                 y = int(size[1] * y)
-            return x, y
-
-        return _convert
+        return x, y
 
     @contextlib.contextmanager
     def _operation_delay(self, operation_name: str = None):
@@ -239,7 +288,7 @@ class _Device(_BaseClient):
         class _Touch(object):
             def _inject(self, action: int, x, y, display_id: int):
                 _validate_display_id(display_id)
-                x, y = obj.pos_rel2abs(x, y)
+                x, y = obj.pos_rel2abs(x, y, display_id)
                 if display_id == 0:
                     obj.jsonrpc.injectInputEvent(action, x, y, 0)
                 else:
@@ -264,7 +313,7 @@ class _Device(_BaseClient):
 
     def click(self, x: Union[float, int], y: Union[float, int], display_id: int = 0):
         _validate_display_id(display_id)
-        x, y = self.pos_rel2abs(x, y)
+        x, y = self.pos_rel2abs(x, y, display_id)
         with self._operation_delay("click"):
             if display_id == 0:
                 self.jsonrpc.click(x, y)
@@ -276,7 +325,7 @@ class _Device(_BaseClient):
         double click position
         """
         _validate_display_id(display_id)
-        x, y = self.pos_rel2abs(x, y)
+        x, y = self.pos_rel2abs(x, y, display_id)
         self.touch.down(x, y, display_id=display_id).up(x, y, display_id=display_id)
         time.sleep(duration)
         self.click(x, y, display_id=display_id)  # use click last is for htmlreport
@@ -288,7 +337,7 @@ class _Device(_BaseClient):
             duration (float): seconds of pressed
         '''
         _validate_display_id(display_id)
-        x, y = self.pos_rel2abs(x, y)
+        x, y = self.pos_rel2abs(x, y, display_id)
         with self._operation_delay("click"):
             if display_id == 0:
                 self.jsonrpc.click(x, y, int(duration*1000))
@@ -320,9 +369,8 @@ class _Device(_BaseClient):
         if not steps:
             steps = SCROLL_STEPS
         logger.debug("swipe from (%s, %s) to (%s, %s), steps: %d", fx, fy, tx, ty, steps)
-        rel2abs = self.pos_rel2abs
-        fx, fy = rel2abs(fx, fy)
-        tx, ty = rel2abs(tx, ty)
+        fx, fy = self.pos_rel2abs(fx, fy, display_id)
+        tx, ty = self.pos_rel2abs(tx, ty, display_id)
         steps = max(2, steps)  # step=1 has no swipe effect
         with self._operation_delay("swipe"):
             if display_id == 0:
@@ -341,9 +389,8 @@ class _Device(_BaseClient):
         """
         _validate_display_id(display_id)
         ppoints = []
-        rel2abs = self.pos_rel2abs
         for p in points:
-            x, y = rel2abs(p[0], p[1])
+            x, y = self.pos_rel2abs(p[0], p[1], display_id)
             ppoints.append(x)
             ppoints.append(y)
         # Each step execution is throttled to 5ms per step. So for a 100 steps, the swipe will take about 1/ 2 second to complete
@@ -355,44 +402,55 @@ class _Device(_BaseClient):
     def drag(self, sx, sy, ex, ey, duration=0.5, display_id: int = 0):
         '''Swipe from one point to another point.'''
         _validate_display_id(display_id)
-        rel2abs = self.pos_rel2abs
-        sx, sy = rel2abs(sx, sy)
-        ex, ey = rel2abs(ex, ey)
+        sx, sy = self.pos_rel2abs(sx, sy, display_id)
+        ex, ey = self.pos_rel2abs(ex, ey, display_id)
         with self._operation_delay("drag"):
             if display_id == 0:
                 return self.jsonrpc.drag(sx, sy, ex, ey, int(duration * 200))
             return self.jsonrpc.drag(sx, sy, ex, ey, int(duration * 200), display_id)
 
-    def press(self, key: Union[int, str], meta=None):
+    def press(self, key: Union[int, str], meta=None, display_id: int = 0):
         """
         press key via name or key code. Supported key name includes:
             home, back, left, right, up, down, center, menu, search, enter,
             delete(or del), recent(recent apps), volume_up, volume_down,
             volume_mute, camera, power.
+
+        Args:
+            display_id (int): inject the key event into this display (Android 11+)
         """
+        _validate_display_id(display_id)
         with self._operation_delay("press"):
+            if display_id:
+                if isinstance(key, int):
+                    return self.jsonrpc.pressKeyCode(key, meta or 0, display_id)
+                return self.jsonrpc.pressKey(key, display_id)
             if isinstance(key, int):
                 return self.jsonrpc.pressKeyCode(
                     key, meta) if meta else self.jsonrpc.pressKeyCode(key)
             else:
                 return self.jsonrpc.pressKey(key)
     
-    def long_press(self, key: Union[int, str]):
+    def long_press(self, key: Union[int, str], display_id: int = 0):
         """
         long press key via name or key code
 
         Args:
             key: key name or key code
+            display_id (int): target display ID
         
         Examples:
             long_press("home") same as "adb shell input keyevent --longpress KEYCODE_HOME"
         """
+        _validate_display_id(display_id)
         with self._operation_delay("press"):
-            if isinstance(key, int):
-                self.shell("input keyevent --longpress %d" % key)
-            else:
-                key = key.upper()
-                self.shell(f"input keyevent --longpress {key}")
+            args = ["input"]
+            if display_id:
+                args.extend(["-d", str(display_id)])
+            args.append("keyevent")
+            args.append("--longpress")
+            args.append(str(key) if isinstance(key, int) else key.upper())
+            self.shell(args)
 
     def screen_on(self):
         self.jsonrpc.wakeUp()
@@ -470,18 +528,45 @@ class _Device(_BaseClient):
         '''
         self.jsonrpc.setClipboard(label, text)
     
-    def clear_text(self):
+    def _display_text_field(self, display_id: int) -> UiObject:
+        """Return an editable node on display_id, focusing a fallback field."""
+        display = self.display(display_id)
+        field = display(focused=True)
+        if field.exists:
+            return field
+        field = display(className="android.widget.EditText")
+        if not field.exists:
+            raise UiObjectNotFoundError({
+                "code": -32002,
+                "data": f"display {display_id} has no focused editable node or EditText",
+                "method": "send_keys",
+            })
+        # ACTION_SET_TEXT works without focus, but a click mirrors the default
+        # send_keys target and lets the app bring up its keyboard.
+        field.click()
+        return field
+
+    def clear_text(self, display_id: int = 0):
         """ clear input text """
+        _validate_display_id(display_id)
+        if display_id:
+            return self._display_text_field(display_id).set_text(None)
         self.jsonrpc.clearInputText()
     
-    def send_keys(self, text: str):
+    def send_keys(self, text: str, display_id: int = 0):
         """
-        send text to focused input area
-        
+        send text to the focused input area
+
         Args:
             text: input text
-            clear: clear text before input
+            display_id (int): target display. The global IME cannot target a
+                display, so a secondary display writes ACTION_SET_TEXT to its
+                focused editable node, falling back to the first EditText on
+                that display. A direct set_text() needs neither focus nor IME.
         """
+        _validate_display_id(display_id)
+        if display_id:
+            return self._display_text_field(display_id).set_text(text)
         # 使用el =self(focused=True); el.set_text(el.get_text()+text)不可取
         # 因为placeholder中的文字也会加进去
         previous = self.clipboard
@@ -515,13 +600,18 @@ class _Device(_BaseClient):
             except Exception as e:
                 logger.warning("restore clipboard failed: %s", e)
 
-    def keyevent(self, v):
+    def keyevent(self, v, display_id: int = 0):
         """
         Args:
             v: eg home wakeup back
+            display_id (int): inject the key event into this display (Android 10+)
         """
+        _validate_display_id(display_id)
         v = v.upper()
-        self.shell("input keyevent " + v)
+        if display_id:
+            self.shell(["input", "-d", str(display_id), "keyevent", v])
+        else:
+            self.shell("input keyevent " + v)
 
     @cached_property
     def serial(self) -> str:
@@ -718,15 +808,19 @@ class _AppMixIn(AbstractShell):
             time.sleep(.5)
         return False
 
-    def app_start(self, package_name: str, activity: Optional[str] = None, wait: bool = False, stop: bool = False, use_monkey: bool = False):
+    def app_start(self, package_name: str, activity: Optional[str] = None, wait: bool = False, stop: bool = False, use_monkey: bool = False, display_id: Optional[int] = None):
         """ Launch application
         Args:
             package_name (str): package name
             activity (str): app activity; resolves the launcher activity when omitted
-            stop (bool): Stop app before starting the activity. (require activity)
-            use_monkey (bool): force monkey launch; also used if launcher resolution fails
+            stop (bool): stop the package first with app_stop(); that is package-wide
+            use_monkey (bool): force monkey launch; ignored for a non-None
+                display_id because monkey cannot target a display
             wait (bool): wait until app started. default False
+            display_id (int): start the activity on this display (am start --display)
         """
+        if display_id is not None:
+            _validate_display_id(display_id)
         if stop:
             self.app_stop(package_name)
 
@@ -742,10 +836,23 @@ class _AppMixIn(AbstractShell):
                 if separator and package == package_name and resolved_activity:
                     activity = resolved_activity
 
-        if use_monkey or not activity:
+        if (use_monkey or not activity) and display_id is None:
             self.shell([
                 'monkey', '-p', package_name, '-c',
                 'android.intent.category.LAUNCHER', '1'
+            ])
+            if wait:
+                self.app_wait(package_name)
+            return
+
+        if not activity:
+            # Only reachable when display_id is set. monkey has no display
+            # option, so resolve the launcher intent through am instead of
+            # silently launching on the default screen.
+            self.shell([
+                'am', 'start', '-a', 'android.intent.action.MAIN', '-c',
+                'android.intent.category.LAUNCHER', '--display',
+                str(display_id), package_name,
             ])
             if wait:
                 self.app_wait(package_name)
@@ -762,8 +869,10 @@ class _AppMixIn(AbstractShell):
         args = [
             'am', 'start', '-a', 'android.intent.action.MAIN', '-c',
             'android.intent.category.LAUNCHER',
-            '-n', f'{package_name}/{activity}'
         ]
+        if display_id is not None:
+            args += ['--display', str(display_id)]
+        args += ['-n', f'{package_name}/{activity}']
         self.shell(args)
 
         if wait:
@@ -1050,23 +1159,31 @@ class _PluginMixIn:
 class Device(_Device, _AppMixIn, _PluginMixIn, InputMethodMixIn, _DeprecatedMixIn):
     """ Device object """
 
-    def clear_text(self):
+    def clear_text(self, display_id: int = 0):
         """ clear input text """
+        _validate_display_id(display_id)
+        if display_id:
+            return _Device.clear_text(self, display_id=display_id)
         if self.is_input_ime_installed():
             InputMethodMixIn.clear_text(self)
         else:
             _Device.clear_text(self)
     
-    def send_keys(self, text: str, clear: bool = False):
+    def send_keys(self, text: str, clear: bool = False, display_id: int = 0):
         """
         send text to focused input area
         
         Args:
             text: input text
             clear: clear text before input
+            display_id (int): target display. Secondary displays bypass the
+                global IME and set the text on that display's focused node.
         """
+        _validate_display_id(display_id)
         if clear:
-            self.clear_text()    
+            self.clear_text(display_id=display_id)
+        if display_id:
+            return _Device.send_keys(self, text, display_id=display_id)
         if self.is_input_ime_installed():
             InputMethodMixIn.send_keys(self, text)
             return
@@ -1075,6 +1192,158 @@ class Device(_Device, _AppMixIn, _PluginMixIn, InputMethodMixIn, _DeprecatedMixI
         except:
             # 安装输入法后继续输入
             InputMethodMixIn.send_keys(self, text)
+
+
+class DisplayProxy:
+    """A ``Device`` handle whose defaults target one display.
+
+    It shares the connection, settings and watcher of the wrapped device. Use
+    ``d.display(5)`` instead of passing ``display_id=5`` everywhere.
+    """
+
+    def __init__(self, device: Device, display_id: int):
+        _validate_display_id(display_id)
+        object.__setattr__(self, "_device", device)
+        object.__setattr__(self, "display_id", display_id)
+
+    def __getattr__(self, name):
+        if name == "_device":
+            raise AttributeError(name)
+        return getattr(self._device, name)
+
+    def __setattr__(self, name, value):
+        # Writes such as ``screen.wait_timeout = 5`` must reach the wrapped
+        # device, otherwise only the short-lived proxy changes.
+        if name in ("_device", "display_id") or name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._device, name, value)
+
+    def __call__(self, **kwargs) -> UiObject:
+        # Display 0 is the server default: leave the selector payload alone so
+        # an older u2.apk keeps working and existing RPCs stay byte-identical.
+        if self.display_id:
+            kwargs.setdefault("displayId", self.display_id)
+        return UiObject(self, Selector(**kwargs))
+
+    def display(self, display_id: int) -> "DisplayProxy":
+        return DisplayProxy(self._device, display_id)
+
+    def exists(self, **kwargs):
+        return self(**kwargs).exists
+
+    def pos_rel2abs(self, x, y, display_id: Optional[int] = None):
+        return self._device.pos_rel2abs(
+            x, y, self.display_id if display_id is None else display_id)
+
+    def window_size(self):
+        return self._device.window_size(self.display_id)
+
+    def displays(self):
+        return self._device.displays()
+
+    def screenshot(self, filename: Optional[str] = None, format="pillow",
+                   display_id: Optional[int] = None, quality: Optional[int] = 80):
+        if display_id is None:
+            display_id = self.display_id
+        return self._device.screenshot(filename, format=format,
+                                       display_id=display_id, quality=quality)
+
+    def dump_hierarchy(self, compressed=False, pretty=False,
+                       max_depth: Optional[int] = None,
+                       root_in_active: Optional[bool] = None,
+                       display_id: Optional[int] = None) -> str:
+        if display_id is None:
+            display_id = self.display_id
+        return self._device.dump_hierarchy(compressed, pretty=pretty,
+                                           max_depth=max_depth,
+                                           root_in_active=root_in_active,
+                                           display_id=display_id)
+
+    def click(self, x, y, display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.click(x, y, display_id=target)
+
+    def double_click(self, x, y, duration=0.1,
+                     display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.double_click(x, y, duration,
+                                         display_id=target)
+
+    def long_click(self, x, y, duration: float = .5,
+                   display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.long_click(x, y, duration,
+                                       display_id=target)
+
+    def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None,
+              steps: Optional[int] = None, display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.swipe(fx, fy, tx, ty, duration=duration, steps=steps,
+                                  display_id=target)
+
+    def swipe_points(self, points, duration: float = 0.5,
+                     display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.swipe_points(points, duration=duration,
+                                         display_id=target)
+
+    def drag(self, sx, sy, ex, ey, duration=0.5,
+             display_id: Optional[int] = None):
+        target = self.display_id if display_id is None else display_id
+        return self._device.drag(sx, sy, ex, ey, duration=duration,
+                                 display_id=target)
+
+    @property
+    def touch(self):
+        device = self._device
+        display_id = self.display_id
+
+        class _Touch(object):
+            def down(self, x, y):
+                device.touch.down(x, y, display_id=display_id)
+                return self
+
+            def move(self, x, y):
+                device.touch.move(x, y, display_id=display_id)
+                return self
+
+            def up(self, x, y):
+                device.touch.up(x, y, display_id=display_id)
+                return self
+
+            def sleep(self, seconds: float):
+                time.sleep(seconds)
+                return self
+
+        return _Touch()
+
+    def press(self, key: Union[int, str], meta=None):
+        return self._device.press(key, meta=meta, display_id=self.display_id)
+
+    def long_press(self, key: Union[int, str]):
+        return self._device.long_press(key, display_id=self.display_id)
+
+    def keyevent(self, v):
+        return self._device.keyevent(v, display_id=self.display_id)
+
+    def send_keys(self, text: str, clear: bool = False):
+        return self._device.send_keys(text, clear=clear,
+                                      display_id=self.display_id)
+
+    def clear_text(self):
+        return self._device.clear_text(display_id=self.display_id)
+
+    def app_start(self, package_name: str, activity: Optional[str] = None,
+                  wait: bool = False, stop: bool = False,
+                  use_monkey: bool = False):
+        return self._device.app_start(package_name, activity=activity, wait=wait,
+                                      stop=stop, use_monkey=use_monkey,
+                                      display_id=self.display_id)
+
+    @cached_property
+    def xpath(self):
+        return xpath.XPathEntry(self)
 
 
 class Session(Device):

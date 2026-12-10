@@ -23,6 +23,8 @@
 
 package com.github.uiautomator2.stub;
 
+import android.view.Display;
+
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
 import androidx.test.uiautomator.UiDevice;
@@ -57,6 +59,7 @@ public class Selector {
     private String _resourceIdMatches;
     private int _index;
     private int _instance;
+    private int _displayId = Display.DEFAULT_DISPLAY;
     private Selector[] _childOrSiblingSelector = new Selector[]{};
     private String[] _childOrSibling = new String[]{};
 
@@ -306,7 +309,7 @@ public class Selector {
     public UiObject2 toUiObject2() {
         if (checkBySelectorNull(this)) return null;
 
-        UiObject2 obj2 = device.findObject(toBySelector());
+        UiObject2 obj2 = device.findObject(toBySelector(), getDisplayId());
         if (this.getChildOrSibling().length > 0) {
             return null;
         }
@@ -533,6 +536,14 @@ public class Selector {
 
     public void setInstance(int _instance) {
         this._instance = _instance;
+    }
+
+    public int getDisplayId() {
+        return _displayId;
+    }
+
+    public void setDisplayId(int _displayId) {
+        this._displayId = _displayId;
     }
 
     public long getMask() {

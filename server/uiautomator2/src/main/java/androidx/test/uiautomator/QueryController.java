@@ -19,6 +19,7 @@ package androidx.test.uiautomator;
 import android.app.UiAutomation.OnAccessibilityEventListener;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -167,6 +168,46 @@ public class QueryController {
         // Copy so that we don't modify the original's sub selectors
         UiSelector uiSelector = new UiSelector(selector);
         return translateCompoundSelector(uiSelector, rootNode, isCounting);
+    }
+
+    /**
+     * Searches every window root of {@code displayId}.
+     *
+     * <p>Display 0 delegates to the normal active-window search so single-screen
+     * behaviour is unchanged. A secondary display searches each of its roots and
+     * returns the first match.
+     */
+    public AccessibilityNodeInfo findAccessibilityNodeInfo(UiSelector selector, int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return findAccessibilityNodeInfo(selector, false);
+        }
+        waitForIdle();
+        initializeNewSearch();
+        AccessibilityNodeInfo[] roots = mDevice.getWindowRoots(displayId);
+        for (AccessibilityNodeInfo root : roots) {
+            initializeNewSearch();
+            AccessibilityNodeInfo found = translateCompoundSelector(
+                    new UiSelector(selector), root, false);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** Counts matches on {@code displayId} across all of its window roots. */
+    public int getPatternCount(UiSelector selector, int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return getPatternCount(selector);
+        }
+        waitForIdle();
+        int total = 0;
+        for (AccessibilityNodeInfo root : mDevice.getWindowRoots(displayId)) {
+            initializeNewSearch();
+            translateCompoundSelector(new UiSelector(selector), root, true);
+            total += mPatternCounter;
+        }
+        return total;
     }
 
     /**

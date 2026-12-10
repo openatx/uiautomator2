@@ -74,6 +74,13 @@ public interface AutomatorService {
     DeviceInfo deviceInfo();
 
     /**
+     * Get every display known to the system.
+     *
+     * @return display id, width and height in pixels
+     */
+    DisplayInfo[] getDisplays();
+
+    /**
      * Perform a click at arbitrary coordinates specified by the user.
      *
      * @param x coordinate
@@ -223,6 +230,17 @@ public interface AutomatorService {
     String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive);
 
     /**
+     * Helper method used for debugging to dump the layout hierarchy of one display.
+     *
+     * @param compressed    use compressed layout hierarchy or not
+     * @param maxDepth      max depth of the dumped tree
+     * @param rootInActive  true to dump only the active window root
+     * @param displayId     target display ID, requires Android 11 (API 30) or newer
+     * @return xml content
+     */
+    String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive, int displayId);
+
+    /**
      * Take a screenshot of current window and store it as PNG The screenshot is adjusted per screen rotation
      *
      * @param filename where the PNG should be written to
@@ -362,6 +380,16 @@ public interface AutomatorService {
     boolean pressKey(String key) throws RemoteException;
 
     /**
+     * Simulates a short press using key name on the specified display.
+     *
+     * @param key       possible key name is home, back, left, right, up, down, center, menu, search, enter, delete(or del), recent(recent apps), volume_up, volume_down, volume_mute, camera, power
+     * @param displayId target display ID
+     * @return true if successful, else return false
+     * @throws RemoteException
+     */
+    boolean pressKey(String key, int displayId) throws RemoteException;
+
+    /**
      * Simulates a short press using a key code. See KeyEvent.
      *
      * @param keyCode the key code of the event.
@@ -377,6 +405,16 @@ public interface AutomatorService {
      * @return true if successful, else return false
      */
     boolean pressKeyCode(int keyCode, int metaState);
+
+    /**
+     * Simulates a short press using a key code on the specified display.
+     *
+     * @param keyCode   the key code of the event.
+     * @param metaState an integer in which each bit set to 1 represents a pressed meta key
+     * @param displayId target display ID
+     * @return true if successful, else return false
+     */
+    boolean pressKeyCode(int keyCode, int metaState, int displayId);
 
     /**
      * This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.

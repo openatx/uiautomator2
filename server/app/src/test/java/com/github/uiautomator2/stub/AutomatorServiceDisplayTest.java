@@ -97,6 +97,32 @@ public class AutomatorServiceDisplayTest {
             calls.add("inject5:" + action + "," + x + "," + y + "," + metaState + "," + displayId);
             return true;
         }
+
+        @Override
+        public DisplayInfo[] getDisplays() {
+            calls.add("getDisplays");
+            return new DisplayInfo[0];
+        }
+
+        @Override
+        public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive,
+                int displayId) {
+            calls.add("dumpDisplay:" + compressed + "," + maxDepth + "," + rootInActive + ","
+                    + displayId);
+            return "display-" + displayId;
+        }
+
+        @Override
+        public boolean pressKey(String key, int displayId) {
+            calls.add("pressKey:" + key + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean pressKeyCode(int keyCode, int metaState, int displayId) {
+            calls.add("pressKeyCode:" + keyCode + "," + metaState + "," + displayId);
+            return true;
+        }
     }
 
     /**
@@ -107,9 +133,11 @@ public class AutomatorServiceDisplayTest {
         @Override public String getLastToast() { return null; }
         @Override public void clearLastToast() {}
         @Override public DeviceInfo deviceInfo() { return null; }
+        @Override public DisplayInfo[] getDisplays() { return new DisplayInfo[0]; }
         @Override public String dumpWindowHierarchy(boolean compressed) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive) { return null; }
+        @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive, int displayId) { return null; }
         @Override public String takeScreenshot(String filename, float scale, int quality) throws NotImplementedException { return null; }
         @Override public String takeScreenshot(float scale, int quality) throws NotImplementedException { return null; }
         @Override public void freezeRotation(boolean freeze) {}
@@ -127,8 +155,10 @@ public class AutomatorServiceDisplayTest {
         @Override public void runWatchers() {}
         @Override public String[] getWatchers() { return new String[0]; }
         @Override public boolean pressKey(String key) { return false; }
+        @Override public boolean pressKey(String key, int displayId) { return false; }
         @Override public boolean pressKeyCode(int keyCode) { return false; }
         @Override public boolean pressKeyCode(int keyCode, int metaState) { return false; }
+        @Override public boolean pressKeyCode(int keyCode, int metaState, int displayId) { return false; }
         @Override public void wakeUp() {}
         @Override public void sleep() {}
         @Override public boolean isScreenOn() { return false; }
@@ -242,6 +272,33 @@ public class AutomatorServiceDisplayTest {
                 "swipePoints3:[10, 20, 30, 40],15,2",
                 "inject4:0,10.5,20.5,0",
                 "inject5:0,10.5,20.5,0,2"
+        ), service.calls);
+    }
+
+    @Test
+    public void dumpWindowHierarchyDisplayJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertEquals("display-5", invokeJsonRpc(rpc, "dumpWindowHierarchy",
+                "[false,50,false,5]").get("result").asText());
+
+        assertEquals(Arrays.asList("dumpDisplay:false,50,false,5"), service.calls);
+    }
+
+    @Test
+    public void displayDiscoveryAndKeyJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertTrue(invokeJsonRpc(rpc, "getDisplays", "[]").get("result").isArray());
+        assertTrue(invokeJsonRpc(rpc, "pressKey", "[\"back\",5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pressKeyCode", "[4,0,5]").get("result").asBoolean());
+
+        assertEquals(Arrays.asList(
+                "getDisplays",
+                "pressKey:back,5",
+                "pressKeyCode:4,0,5"
         ), service.calls);
     }
 

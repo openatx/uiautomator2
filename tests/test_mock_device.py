@@ -501,18 +501,22 @@ def test_coordinate_operations_default_display_compatibility(d, fake):
 
 
 def test_coordinate_operations_secondary_display_propagation(d, fake):
+    # display 2 is 720x1280, so 0.5 is the center of that display, not the
+    # 1080x1920 physical screen.
     d.click(0.5, 0.5, display_id=2)
-    assert fake.last_rpc("click") == [540, 960, 100, 2]
+    assert fake.last_rpc("click") == [360, 640, 100, 2]
 
     d.long_click(100, 200, duration=0.4, display_id=2)
     assert fake.last_rpc("click") == [100, 200, 400, 2]
 
     before_len = len(fake.rpc_calls)
     d.double_click(0.25, 0.25, duration=0.01, display_id=3)
+    # The first getDisplays() resolves the 720x1280 size of display 3.
     assert fake.rpc_calls[before_len:] == [
-        ("injectInputEvent", [0, 270, 480, 0, 3]),
-        ("injectInputEvent", [1, 270, 480, 0, 3]),
-        ("click", [270, 480, 100, 3]),
+        ("getDisplays", {}),
+        ("injectInputEvent", [0, 180, 320, 0, 3]),
+        ("injectInputEvent", [1, 180, 320, 0, 3]),
+        ("click", [180, 320, 100, 3]),
     ]
 
     d.touch.down(10, 20, display_id=4).move(15, 25, display_id=4).up(20, 30, display_id=4)
@@ -557,3 +561,183 @@ def test_coordinate_operations_reject_invalid_display_id(d, fake, bad_display_id
         d.swipe_points([(10, 20), (30, 40)], duration=0.1, display_id=bad_display_id)
 
     assert fake.rpc_calls == before_calls
+
+
+def test_displays_and_window_size(d, fake):
+    assert d.displays() == [
+        {"id": 0, "width": 1080, "height": 1920},
+        {"id": 2, "width": 720, "height": 1280},
+        {"id": 3, "width": 720, "height": 1280},
+        {"id": 4, "width": 720, "height": 1280},
+        {"id": 5, "width": 720, "height": 1280},
+    ]
+    assert fake.last_rpc("getDisplays") == {}
+    assert d.window_size(5) == (720, 1280)
+    assert d.display(5).window_size() == (720, 1280)
+
+    # The default display keeps using adb and does not query getDisplays().
+    before = len(fake.rpc_calls_of("getDisplays"))
+    assert d.window_size() == SCREEN_SIZE
+    assert len(fake.rpc_calls_of("getDisplays")) == before
+
+    with pytest.raises(ValueError, match="not found"):
+        d.window_size(99)
+
+
+def test_display_zero_handle_keeps_default_rpc_shapes(d, fake):
+    disp = d.display(0)
+    disp.click(0.5, 0.5)
+    assert fake.last_rpc("click") == [540, 960]
+
+    assert disp(text="Settings").exists
+    assert "displayId" not in fake.last_rpc("exist")[0]
+
+    disp.dump_hierarchy()
+    assert fake.last_rpc("dumpWindowHierarchy") == [False, 50]
+
+
+def test_display_handle_relative_coordinates_use_target_size(d, fake):
+    disp = d.display(5)
+    disp.click(0.5, 0.5)
+    assert fake.last_rpc("click") == [360, 640, 100, 5]
+
+    disp.swipe(0.5, 0.8, 0.5, 0.2, steps=10)
+    assert fake.last_rpc("swipe") == [360, 1024, 360, 256, 10, 5]
+
+    disp.drag(0.1, 0.2, 0.9, 0.8, duration=0.25)
+    assert fake.last_rpc("drag") == [72, 256, 648, 1024, 50, 5]
+
+    disp.touch.down(0.5, 0.5).move(0.6, 0.6).up(0.7, 0.7)
+    assert fake.rpc_calls_of("injectInputEvent")[-3:] == [
+        [0, 360, 640, 0, 5],
+        [2, 432, 768, 0, 5],
+        [1, 503, 896, 0, 5],
+    ]
+
+
+def test_display_handle_hierarchy_selector_and_xpath(d, fake):
+    disp = d.display(5)
+    xml = disp.dump_hierarchy()
+    assert 'text="Secondary"' in xml
+    assert "Settings" not in xml
+    assert fake.last_rpc("dumpWindowHierarchy") == [False, 50, False, 5]
+
+    assert disp(text="Secondary").exists
+    assert not disp(text="Settings").exists
+    assert d(text="Settings").exists
+
+    el = disp.xpath("Secondary").get(timeout=0)
+    assert el.text == "Secondary"
+    disp.xpath("Secondary").click()
+    assert fake.last_rpc("click") == [360, 150, 100, 5]
+
+
+def test_display_selector_actions_inject_on_target_display(d, fake):
+    el = d(text="Secondary", displayId=5)
+    el.click()
+    assert fake.last_rpc("click") == [360, 150, 100, 5]
+
+    el.long_click(duration=0.4)
+    assert fake.last_rpc("click") == [360, 150, 400, 5]
+
+    el.swipe("left", steps=5)
+    assert fake.last_rpc("swipe") == [360, 150, 40, 150, 5, 5]
+
+    el.drag_to(0.5, 0.5, duration=0.01)
+    assert fake.last_rpc("dragTo") == [el.selector, 360, 640, 2]
+    el.drag_to(text="Secondary", duration=0.01)
+    assert fake.last_rpc("dragTo")[1]["displayId"] == 5
+
+    el.gesture((0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5))
+    assert fake.last_rpc("gesture")[1:3] == [{"x": 360, "y": 640},
+                                             {"x": 360, "y": 640}]
+
+
+def test_display_proxy_forwards_settings_and_caches_xpath(d):
+    disp = d.display(5)
+    disp.wait_timeout = 7
+    assert d.wait_timeout == 7
+    assert disp.xpath is disp.xpath
+    disp.xpath.global_set("timeout", 3)
+    assert d.wait_timeout == 3
+
+
+def test_displays_only_rewrites_method_not_found(d, monkeypatch):
+    class FailingRPC:
+        def __init__(self, message):
+            self.message = message
+
+        def getDisplays(self):
+            raise RPCUnknownError(self.message)
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc",
+        property(lambda self: FailingRPC("Unknown RPC error: -32601 Method not found")))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.displays()
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc",
+        property(lambda self: FailingRPC("Unknown RPC error: -32603 server failure")))
+    with pytest.raises(RPCUnknownError, match="-32603"):
+        d.displays()
+
+
+def test_display_handle_keys_and_text(d, fake):
+    disp = d.display(5)
+    assert disp.press("back") is True
+    assert fake.last_rpc("pressKey") == ["back", 5]
+
+    assert disp.press(4) is True
+    assert fake.last_rpc("pressKeyCode") == [4, 0, 5]
+
+    disp.keyevent("back")
+    assert ["input", "-d", "5", "keyevent", "BACK"] in fake.shell_calls
+
+    disp.send_keys("hello")
+    assert disp(className="android.widget.EditText").get_text() == "hello"
+    disp.clear_text()
+    assert disp(className="android.widget.EditText").get_text() == ""
+
+
+def test_display_send_keys_falls_back_to_editable_node(d, fake):
+    field = next(node for node in fake.nodes(5)
+                 if node.get("resource-id") == PACKAGE + ":id/secondary_input")
+    field["focused"] = "false"
+
+    d.display(5).send_keys("fallback")
+    assert d.display(5)(resourceId=PACKAGE + ":id/secondary_input").get_text() == "fallback"
+    # The fallback field was clicked on display 5 before ACTION_SET_TEXT.
+    assert fake.last_rpc("click") == [360, 350, 100, 5]
+
+
+def test_display_handle_app_start_adds_display_option(d, fake):
+    d.display(5).app_start(PACKAGE, activity=MAIN_ACTIVITY)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", "5", "-n",
+        "%s/%s" % (PACKAGE, MAIN_ACTIVITY),
+    ] in fake.shell_calls
+
+
+def test_display_handle_app_start_avoids_monkey_without_activity(d, fake):
+    d.display(5).app_start(PACKAGE, use_monkey=True)
+    assert not any(call and call[0] == "monkey" for call in fake.shell_calls)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", "5", PACKAGE,
+    ] in fake.shell_calls
+
+    d.display(5).app_start(PACKAGE, activity=MAIN_ACTIVITY, use_monkey=True)
+    assert not any(call and call[0] == "monkey" for call in fake.shell_calls)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", "5", "-n",
+        "%s/%s" % (PACKAGE, MAIN_ACTIVITY),
+    ] in fake.shell_calls
+
+
+@pytest.mark.parametrize("bad_display_id", [-1, True, "5", 1.5])
+def test_display_handle_rejects_invalid_display_id(d, bad_display_id):
+    with pytest.raises(ValueError, match="display_id"):
+        d.display(bad_display_id)

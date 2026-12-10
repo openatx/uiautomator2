@@ -29,6 +29,13 @@
       "example": []
     },
     {
+      "name": "getDisplays",
+      "category": "uidevice",
+      "description": "Get every display known to the system.",
+      "params": [],
+      "example": []
+    },
+    {
       "name": "click",
       "category": "uidevice",
       "description": "Perform a click at arbitrary coordinates specified by the user.",
@@ -126,6 +133,18 @@
         { "name": "rootInActive", "type": "boolean" }
       ],
       "example": [false, 50, true]
+    },
+    {
+      "name": "dumpWindowHierarchy",
+      "category": "uidevice",
+      "description": "Helper method used for debugging to dump the layout hierarchy of one display",
+      "params": [
+        { "name": "compressed", "type": "boolean" },
+        { "name": "maxDepth", "type": "int" },
+        { "name": "rootInActive", "type": "boolean" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [false, 50, false, 0]
     },
     {
       "name": "takeScreenshot",
@@ -272,6 +291,16 @@
       "example": [""]
     },
     {
+      "name": "pressKey",
+      "category": "uidevice",
+      "description": "Simulates a short press using key name on the specified display.",
+      "params": [
+        { "name": "key", "type": "String" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": ["", 0]
+    },
+    {
       "name": "pressKeyCode",
       "category": "uidevice",
       "description": "Simulates a short press using a key code. See KeyEvent.",
@@ -289,6 +318,17 @@
         { "name": "metaState", "type": "int" }
       ],
       "example": [0, 0]
+    },
+    {
+      "name": "pressKeyCode",
+      "category": "uidevice",
+      "description": "Simulates a short press using a key code on the specified display.",
+      "params": [
+        { "name": "keyCode", "type": "int" },
+        { "name": "metaState", "type": "int" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0, 0, 0]
     },
     {
       "name": "wakeUp",

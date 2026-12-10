@@ -40,6 +40,11 @@ public class ObjInfo {
         return new ObjInfo(UiDevice.getInstance(null).findObject(selector));
     }
 
+    public static final ObjInfo getObjInfo(UiSelector selector, int displayId)
+            throws UiObjectNotFoundException {
+        return new ObjInfo(UiDevice.getInstance(null).findObject(selector, displayId));
+    }
+
 	public static final ObjInfo getObjInfo(UiObject2 obj) {
 		return new ObjInfo(obj);
 	}
