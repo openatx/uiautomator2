@@ -167,3 +167,60 @@ def test_child_by_text_scroll_search_found_uses_returned_selector():
 
     assert child.exists
     assert child.selector == "ui-object-handle"
+
+
+def test_exists_with_instance_uses_count_not_exist():
+    """exist() drops the instance for flat selectors, count() keeps it (#1241).
+
+    The device answers exist() from a BySelector, which cannot carry
+    instance, so instance=1 of a single match came back True. count() goes
+    through UiSelector and respects the instance, so it decides instead.
+    """
+    session = Mock()
+    session.wait_timeout = 0
+    obj = UiObject(session, Selector(resourceId="app:id/row", instance=1))
+    jsonrpc = session.jsonrpc
+    jsonrpc.exist.return_value = True  # the lie the device tells
+    jsonrpc.count.return_value = 1
+
+    assert bool(obj.exists) is True
+    jsonrpc.count.assert_called_once_with(obj.selector)
+
+    jsonrpc.count.reset_mock()
+    jsonrpc.count.return_value = 0
+    assert bool(obj.exists) is False
+    # exist() must never be consulted while the selector has an instance,
+    # even though the device would have answered True both times
+    jsonrpc.exist.assert_not_called()
+
+
+def test_exists_without_instance_still_uses_exist():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.exist.return_value = True
+
+    assert bool(obj.exists) is True
+    jsonrpc.exist.assert_called_once_with(obj.selector)
+    jsonrpc.count.assert_not_called()
+
+
+def test_exists_child_selector_with_instance_uses_count():
+    """instance inside a chain: the child level pins the instance."""
+    session = Mock()
+    session.wait_timeout = 0
+    obj = UiObject(session, Selector(text="Parent").child(text="Cell", instance=2))
+    jsonrpc = session.jsonrpc
+    jsonrpc.exist.return_value = True
+    jsonrpc.count.return_value = 0
+
+    assert bool(obj.exists) is False
+    jsonrpc.count.assert_called_once_with(obj.selector)
+
+
+def test_exists_string_selector_from_child_by_xxx_falls_back_to_exist():
+    """child_by_xxx returns a handle string; there is nothing to re-check."""
+    obj, jsonrpc = make_ui_object(20.0)
+    obj.selector = "ui-object-handle"
+    jsonrpc.exist.return_value = True
+
+    assert bool(obj.exists) is True
+    jsonrpc.exist.assert_called_once_with("ui-object-handle")
