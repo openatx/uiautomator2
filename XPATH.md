@@ -59,7 +59,7 @@ def main():
     d.xpath('//android.widget.Button').xpath('//*[@text="Private FM"]')
     
     d.xpath('//*[@text="Private FM"]').parent() # Position to the parent element
-    d.xpath('//*[@text="Private FM"]').parent("@android:list") # Position to the parent element that meets the condition
+    d.xpath('//*[@text="Private FM"]').parent("@android:list") # Position to the nearest ancestor that meets the condition, None if no ancestor does
 
     # When using child, it is not recommended to use multiple condition XPath because it can be confusing
     d.xpath('@android:id/list').child('/android.widget.TextView').click()
