@@ -133,6 +133,17 @@ public class UiDevice implements Searchable {
         return new UiObject(this, selector);
     }
 
+    /**
+     * Returns a UiObject that searches {@code selector} on {@code displayId}.
+     *
+     * @param selector the criteria to match
+     * @param displayId the display to search; 0 uses the default display
+     */
+    @NonNull
+    public UiObject findObject(@NonNull UiSelector selector, int displayId) {
+        return new UiObject(this, selector, displayId);
+    }
+
     /** Returns whether there is a match for the given {@code selector} criteria. */
     @Override
     public boolean hasObject(@NonNull BySelector selector) {
@@ -159,6 +170,51 @@ public class UiDevice implements Searchable {
             return null;
         }
         return UiObject2.create(this, selector, node);
+    }
+
+    /**
+     * Returns the first object matching {@code selector} on {@code displayId}, or null.
+     *
+     * @param selector the criteria to match
+     * @param displayId the display to search; 0 keeps the existing multi-window search
+     */
+    @SuppressLint("UnknownNullness")
+    public UiObject2 findObject(@NonNull BySelector selector, int displayId) {
+        Log.d(TAG, String.format("Retrieving node with selector: %s on display %d.",
+                selector, displayId));
+        AccessibilityNodeInfo node = ByMatcher.findMatch(this, selector,
+                getWindowRoots(displayId));
+        if (node == null) {
+            Log.d(TAG, String.format("Node not found with selector: %s on display %d.",
+                    selector, displayId));
+            return null;
+        }
+        return UiObject2.create(this, selector, node);
+    }
+
+    /** Returns whether there is a match for {@code selector} on {@code displayId}. */
+    public boolean hasObject(@NonNull BySelector selector, int displayId) {
+        AccessibilityNodeInfo node = ByMatcher.findMatch(this, selector,
+                getWindowRoots(displayId));
+        if (node != null) {
+            node.recycle();
+            return true;
+        }
+        return false;
+    }
+
+    /** Returns all objects that match {@code selector} on {@code displayId}. */
+    @NonNull
+    public List<UiObject2> findObjects(@NonNull BySelector selector, int displayId) {
+        List<UiObject2> ret = new ArrayList<>();
+        for (AccessibilityNodeInfo node : ByMatcher.findMatches(this, selector,
+                getWindowRoots(displayId))) {
+            UiObject2 object = UiObject2.create(this, selector, node);
+            if (object != null) {
+                ret.add(object);
+            }
+        }
+        return ret;
     }
 
     /** Returns all objects that match the {@code selector} criteria. */
@@ -476,6 +532,18 @@ public class UiDevice implements Searchable {
      */
     public boolean pressKeyCode(int keyCode, int metaState) {
         return pressKeyCodes(new int[]{keyCode}, metaState);
+    }
+
+    /**
+     * Simulates a short press using a key code on the specified display.
+     *
+     * @param keyCode the key code of the event
+     * @param metaState an integer in which each bit set to 1 represents a pressed meta key
+     * @param displayId the target display ID
+     * @return true if successful, else return false
+     */
+    public boolean pressKeyCode(int keyCode, int metaState, int displayId) {
+        return getInteractionController().sendKey(keyCode, metaState, displayId);
     }
 
     /**
@@ -1487,6 +1555,43 @@ public class UiDevice implements Searchable {
                 }
                 roots.add(root);
             }
+        }
+        return roots.toArray(new AccessibilityNodeInfo[0]);
+    }
+
+    /**
+     * Returns the root nodes of every window on {@code displayId}.
+     *
+     * <p>Display 0 keeps the existing behaviour (active root plus every window).
+     * A secondary display needs API 30's getWindowsOnAllDisplays(); on older
+     * platforms the caller gets an explicit error instead of silently searching
+     * the wrong screen.
+     */
+    AccessibilityNodeInfo[] getWindowRoots(int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return getWindowRoots();
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw new UnsupportedOperationException(
+                    "searching a secondary display requires Android 11 (API 30) or newer");
+        }
+        waitForIdle();
+
+        Set<AccessibilityNodeInfo> roots = new HashSet<>();
+        final SparseArray<List<AccessibilityWindowInfo>> allWindows =
+                Api30Impl.getWindowsOnAllDisplays(getUiAutomation());
+        final List<AccessibilityWindowInfo> windows = allWindows.get(displayId);
+        if (windows != null) {
+            for (final AccessibilityWindowInfo window : windows) {
+                final AccessibilityNodeInfo root = Api21Impl.getRoot(window);
+                if (root == null) {
+                    Log.w(TAG, "Skipping null root node for window: " + window);
+                    continue;
+                }
+                roots.add(root);
+            }
+        } else {
+            Log.w(TAG, "No accessibility windows found for display " + displayId);
         }
         return roots.toArray(new AccessibilityNodeInfo[0]);
     }

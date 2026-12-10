@@ -516,6 +516,35 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = d.dump_hierarchy(root_in_active=True)
     ```
 
+* 多屏 / 虚拟屏（VirtualDisplay）
+
+    Android 10+ 可以在运行时创建虚拟屏。坐标手势可以直接传 `display_id`，
+    也可以用 `d.display(id)` 得到一个默认指向该屏幕的句柄：相对坐标（0~1）
+    会按目标屏幕尺寸换算，而不是物理屏。副屏的 hierarchy、selector、xpath
+    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。
+
+    ```python
+    # [{'id': 0, 'width': 1080, 'height': 2400},
+    #  {'id': 5, 'width': 720, 'height': 1280}]
+    d.displays()
+
+    d.window_size(display_id=5)          # (720, 1280)
+    d.click(0.5, 0.5, display_id=5)      # 屏幕 5 的中心，(360, 640)
+
+    screen = d.display(5)
+    screen.click(0.5, 0.5)
+    screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    xml = screen.dump_hierarchy()
+    screen(text="登录").click()
+    screen.xpath('//*[@text="登录"]').click()
+    screen.press("back")
+    screen.send_keys("你好")             # 通过 ACTION_SET_TEXT 写入副屏
+    screen.app_start("com.tencent.mm")   # am start --display 5
+    ```
+
+    `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
+    `--display`，强制停止没有屏幕参数。
+
 * Open notification or quick settings
 
     ```python

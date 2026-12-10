@@ -22,6 +22,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.MotionEvent.PointerCoords;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -53,6 +54,7 @@ public class UiObject {
 
     private final UiSelector mUiSelector;
     private final UiDevice mDevice;
+    private final int mDisplayId;
 
     private final Configurator mConfig = Configurator.getInstance();
 
@@ -68,6 +70,7 @@ public class UiObject {
     public UiObject(UiSelector selector) {
         mUiSelector = selector;
         mDevice = UiDevice.getInstance();
+        mDisplayId = Display.DEFAULT_DISPLAY;
     }
 
     /**
@@ -75,8 +78,18 @@ public class UiObject {
      * UiObject.
      */
     UiObject(UiDevice device, UiSelector selector) {
+        this(device, selector, Display.DEFAULT_DISPLAY);
+    }
+
+    /** Package-private constructor for a UiObject bound to one display. */
+    UiObject(UiDevice device, UiSelector selector, int displayId) {
         mDevice = device;
         mUiSelector = selector;
+        mDisplayId = displayId;
+    }
+
+    int getDisplayId() {
+        return mDisplayId;
     }
 
     /**
@@ -125,7 +138,7 @@ public class UiObject {
      */
     @NonNull
     public UiObject getChild(@NonNull UiSelector selector) throws UiObjectNotFoundException {
-        return new UiObject(getSelector().childSelector(selector));
+        return new UiObject(getDevice(), getSelector().childSelector(selector), getDisplayId());
     }
 
     /**
@@ -138,7 +151,7 @@ public class UiObject {
      */
     @NonNull
     public UiObject getFromParent(@NonNull UiSelector selector) throws UiObjectNotFoundException {
-        return new UiObject(getSelector().fromParent(selector));
+        return new UiObject(getDevice(), getSelector().fromParent(selector), getDisplayId());
     }
 
     /**
@@ -168,7 +181,11 @@ public class UiObject {
         long startMills = SystemClock.uptimeMillis();
         long currentMills = 0;
         while (currentMills <= timeout) {
-            node = getQueryController().findAccessibilityNodeInfo(mUiSelector);
+            if (mDisplayId == Display.DEFAULT_DISPLAY) {
+                node = getQueryController().findAccessibilityNodeInfo(mUiSelector);
+            } else {
+                node = getQueryController().findAccessibilityNodeInfo(mUiSelector, mDisplayId);
+            }
             if (node != null) {
                 break;
             } else {
@@ -200,7 +217,7 @@ public class UiObject {
         Log.d(TAG, String.format("Dragging from (%d, %d) to (%d, %d) in %d steps.",
                 srcRect.centerX(), srcRect.centerY(), dstRect.centerX(), dstRect.centerY(), steps));
         return getInteractionController().swipe(srcRect.centerX(), srcRect.centerY(),
-                dstRect.centerX(), dstRect.centerY(), steps, true);
+                dstRect.centerX(), dstRect.centerY(), steps, true, mDisplayId);
     }
 
     /**
@@ -220,7 +237,7 @@ public class UiObject {
         Log.d(TAG, String.format("Dragging from (%d, %d) to (%d, %d) in %d steps.",
                 srcRect.centerX(), srcRect.centerY(), destX, destY, steps));
         return getInteractionController().swipe(srcRect.centerX(), srcRect.centerY(), destX, destY,
-                steps, true);
+                steps, true, mDisplayId);
     }
 
     /**
@@ -250,7 +267,7 @@ public class UiObject {
                 rect.top + SWIPE_MARGIN_LIMIT, steps));
         return getInteractionController().swipe(rect.centerX(),
                 rect.bottom - SWIPE_MARGIN_LIMIT, rect.centerX(), rect.top + SWIPE_MARGIN_LIMIT,
-                steps);
+                steps, mDisplayId);
     }
 
     /**
@@ -282,7 +299,7 @@ public class UiObject {
                 rect.bottom - SWIPE_MARGIN_LIMIT, steps));
         return getInteractionController().swipe(rect.centerX(),
                 rect.top + SWIPE_MARGIN_LIMIT, rect.centerX(),
-                rect.bottom - SWIPE_MARGIN_LIMIT, steps);
+                rect.bottom - SWIPE_MARGIN_LIMIT, steps, mDisplayId);
     }
 
     /**
@@ -313,7 +330,7 @@ public class UiObject {
                 rect.right - SWIPE_MARGIN_LIMIT, rect.centerY(), rect.left + SWIPE_MARGIN_LIMIT,
                 rect.centerY(), steps));
         return getInteractionController().swipe(rect.right - SWIPE_MARGIN_LIMIT,
-                rect.centerY(), rect.left + SWIPE_MARGIN_LIMIT, rect.centerY(), steps);
+                rect.centerY(), rect.left + SWIPE_MARGIN_LIMIT, rect.centerY(), steps, mDisplayId);
     }
 
     /**
@@ -344,7 +361,7 @@ public class UiObject {
                 rect.left + SWIPE_MARGIN_LIMIT, rect.centerY(), rect.right - SWIPE_MARGIN_LIMIT,
                 rect.centerY(), steps));
         return getInteractionController().swipe(rect.left + SWIPE_MARGIN_LIMIT,
-                rect.centerY(), rect.right - SWIPE_MARGIN_LIMIT, rect.centerY(), steps);
+                rect.centerY(), rect.right - SWIPE_MARGIN_LIMIT, rect.centerY(), steps, mDisplayId);
     }
 
     /**
@@ -359,8 +376,8 @@ public class UiObject {
         }
 
         // targeted node's bounds
-        int w = getDevice().getDisplayWidth();
-        int h = getDevice().getDisplayHeight();
+        int w = getDevice().getDisplayWidth(mDisplayId);
+        int h = getDevice().getDisplayHeight(mDisplayId);
 
         return AccessibilityNodeInfoHelper.getVisibleBoundsInScreen(node, w, h, true);
     }
@@ -380,7 +397,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Clicking on (%d, %d).", rect.centerX(), rect.centerY()));
         return getInteractionController().clickAndSync(rect.centerX(), rect.centerY(),
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**
@@ -421,7 +438,7 @@ public class UiObject {
                 String.format("Clicking on (%d, %d) and waiting %dms for new window.",
                         rect.centerX(), rect.centerY(), timeout));
         return getInteractionController().clickAndWaitForNewWindow(rect.centerX(), rect.centerY(),
-                timeout);
+                timeout, mDisplayId);
     }
 
     /**
@@ -438,7 +455,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Clicking on (%d, %d).", rect.left + 5, rect.top + 5));
         return getInteractionController().clickAndSync(rect.left + 5, rect.top + 5,
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**
@@ -455,7 +472,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Long-clicking on (%d, %d).", rect.right - 5, rect.bottom - 5));
         return getInteractionController().longTapAndSync(rect.right - 5, rect.bottom - 5,
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**
@@ -472,7 +489,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Clicking on (%d, %d).", rect.right - 5, rect.bottom - 5));
         return getInteractionController().clickAndSync(rect.right - 5, rect.bottom - 5,
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**
@@ -489,7 +506,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Long-clicking on (%d, %d).", rect.centerX(), rect.centerY()));
         return getInteractionController().longTapAndSync(rect.centerX(), rect.centerY(),
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**
@@ -506,7 +523,7 @@ public class UiObject {
         Rect rect = getVisibleBounds(node);
         Log.d(TAG, String.format("Long-clicking on (%d, %d).", rect.left + 5, rect.top + 5));
         return getInteractionController().longTapAndSync(rect.left + 5, rect.top + 5,
-                mConfig.getActionAcknowledgmentTimeout());
+                mConfig.getActionAcknowledgmentTimeout(), mDisplayId);
     }
 
     /**

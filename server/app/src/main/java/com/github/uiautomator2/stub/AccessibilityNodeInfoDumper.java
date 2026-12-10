@@ -62,6 +62,40 @@ class AccessibilityNodeInfoDumper {
     //    }
     }
 
+    /**
+     * Dump only the windows of {@code displayId}. Android 11 (API 30) is the
+     * first release with getWindowsOnAllDisplays(), so older devices fail
+     * explicitly instead of dumping the default screen.
+     */
+    public static void dumpWindowHierarchy(UiDevice device, OutputStream out, int maxDepth,
+            boolean rootInActive, int displayId) throws IOException {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            dumpWindowHierarchy(device, out, maxDepth, rootInActive);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw new UnsupportedOperationException(
+                    "dumpWindowHierarchy on a secondary display requires Android 11 (API 30) or newer");
+        }
+        XmlSerializer serializer = Xml.newSerializer();
+        serializer.setFeature("http://xmlpull.org/v1/doc/features.html#indent-output", true);
+        serializer.setOutput(out, "UTF-8");
+
+        serializer.startDocument("UTF-8", true);
+        serializer.startTag("", "hierarchy");
+        serializer.attribute("", "rotation",
+                Integer.toString(device.getDisplayRotation(displayId)));
+
+        int width = device.getDisplayWidth(displayId);
+        int height = device.getDisplayHeight(displayId);
+        for (AccessibilityNodeInfo root : getWindowRoots(device, rootInActive, displayId)) {
+            dumpNodeRec(root, serializer, 0, width, height, maxDepth);
+        }
+
+        serializer.endTag("", "hierarchy");
+        serializer.endDocument();
+    }
+
     static AccessibilityNodeInfo[] getWindowRoots(UiDevice device) {
         return getWindowRoots(device, false);
     }
@@ -93,6 +127,39 @@ class AccessibilityNodeInfoDumper {
                 }
                 roots.add(root);
             }
+        }
+        return roots.toArray(new AccessibilityNodeInfo[0]);
+    }
+
+    static AccessibilityNodeInfo[] getWindowRoots(UiDevice device, boolean rootInActive,
+            int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return getWindowRoots(device, rootInActive);
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw new UnsupportedOperationException(
+                    "dumpWindowHierarchy on a secondary display requires Android 11 (API 30) or newer");
+        }
+        device.waitForIdle();
+
+        Set<AccessibilityNodeInfo> roots = new HashSet<>();
+        UiAutomation uiAutomation = device.getUiAutomation();
+        SparseArray<List<AccessibilityWindowInfo>> allWindows =
+                uiAutomation.getWindowsOnAllDisplays();
+        List<AccessibilityWindowInfo> windows = allWindows.get(displayId);
+        if (windows == null) {
+            Log.w(TAG, "No accessibility windows found for display " + displayId);
+            return roots.toArray(new AccessibilityNodeInfo[0]);
+        }
+        int count = rootInActive ? Math.min(1, windows.size()) : windows.size();
+        for (int i = 0; i < count; i++) {
+            AccessibilityWindowInfo window = windows.get(i);
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) {
+                Log.w(TAG, "Skipping null root node for window: " + window);
+                continue;
+            }
+            roots.add(root);
         }
         return roots.toArray(new AccessibilityNodeInfo[0]);
     }

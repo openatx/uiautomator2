@@ -43,7 +43,10 @@ class Selector(dict):
         "resourceId": (0x200000, None),  # MASK_RESOURCEID,
         "resourceIdMatches": (0x400000, None),  # MASK_RESOURCEIDMATCHES,
         "index": (0x800000, 0),  # MASK_INDEX,
-        "instance": (0x01000000, 0)  # MASK_INSTANCE,
+        "instance": (0x01000000, 0),  # MASK_INSTANCE,
+        # Not a UiSelector field: the server uses it to search the hierarchy of
+        # a secondary display. Mask 0 keeps the UiSelector payload unchanged.
+        "displayId": (0, None),
     }
     __mask, __childOrSibling, __childOrSiblingSelector = "mask", "childOrSibling", "childOrSiblingSelector"
 
@@ -582,6 +585,8 @@ class UiObject(object):
 
     def __view_beside(self, onsideof, **kwargs):
         bounds = self.info["bounds"]
+        if "displayId" in self.selector:
+            kwargs.setdefault("displayId", self.selector["displayId"])
         min_dist, found = -1, None
         info_list = UiObject(self.session, Selector(**kwargs)).info_list()
         for index, info in enumerate(info_list):

@@ -522,6 +522,37 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = d.dump_hierarchy(root_in_active=True)
     ```
 
+* Multiple displays (VirtualDisplay)
+
+    Android 10+ can create virtual displays at runtime. Coordinate gestures
+    accept `display_id` directly, or use `d.display(id)` to make every
+    display-scoped call default to that screen. Relative coordinates (0~1) are
+    resolved against the target display, not the physical screen. Hierarchy,
+    selector, xpath and key events on a secondary display need Android 11
+    (API 30) and a u2.apk with multi-display support.
+
+    ```python
+    # [{'id': 0, 'width': 1080, 'height': 2400},
+    #  {'id': 5, 'width': 720, 'height': 1280}]
+    d.displays()
+
+    d.window_size(display_id=5)          # (720, 1280)
+    d.click(0.5, 0.5, display_id=5)      # center of display 5, (360, 640)
+
+    screen = d.display(5)
+    screen.click(0.5, 0.5)
+    screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    xml = screen.dump_hierarchy()
+    screen(text="Login").click()
+    screen.xpath('//*[@text="Login"]').click()
+    screen.press("back")
+    screen.send_keys("hello")            # ACTION_SET_TEXT on display 5
+    screen.app_start("com.tencent.mm")   # am start --display 5
+    ```
+
+    `app_stop(package)` is still package-level: Android only has `--display`
+    for starting an activity, not for force-stopping a package.
+
 * Open notification or quick settings
 
     ```python

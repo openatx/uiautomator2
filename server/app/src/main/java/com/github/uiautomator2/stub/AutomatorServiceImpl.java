@@ -32,6 +32,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -77,7 +78,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Timer;
 import java.util.UUID;
@@ -182,6 +185,22 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public DeviceInfo deviceInfo() {
         return DeviceInfo.getDeviceInfo();
+    }
+
+    @Override
+    public DisplayInfo[] getDisplays() {
+        DisplayManager displayManager = (DisplayManager) mInstrumentation.getContext()
+                .getSystemService(Context.DISPLAY_SERVICE);
+        List<DisplayInfo> displays = new ArrayList<>();
+        if (displayManager == null) {
+            return displays.toArray(new DisplayInfo[0]);
+        }
+        for (Display display : displayManager.getDisplays()) {
+            android.graphics.Point size = new android.graphics.Point();
+            display.getRealSize(size);
+            displays.add(new DisplayInfo(display.getDisplayId(), size.x, size.y));
+        }
+        return displays.toArray(new DisplayInfo[0]);
     }
 
     @Override
@@ -329,6 +348,31 @@ public class AutomatorServiceImpl implements AutomatorService {
             return os.toString("UTF-8");
         } catch (IOException e) {
             Log.d("dumpWindowHierarchy got IOException: " + e);
+        } finally {
+            try {
+                os.close();
+            } catch (IOException e) {
+                // ignore
+            }
+        }
+
+        return null;
+    }
+
+    @Override
+    public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive,
+            int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return dumpWindowHierarchy(compressed, maxDepth, rootInActive);
+        }
+        InstrumentShellWrapper.getInstance().setCompressedLayoutHierarchy(compressed);
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        try {
+            AccessibilityNodeInfoDumper.dumpWindowHierarchy(device, os, maxDepth, rootInActive,
+                    displayId);
+            return os.toString("UTF-8");
+        } catch (IOException e) {
+            Log.d("dumpWindowHierarchy display " + displayId + " got IOException: " + e);
         } finally {
             try {
                 os.close();
@@ -612,6 +656,36 @@ public class AutomatorServiceImpl implements AutomatorService {
         return result;
     }
 
+    @Override
+    public boolean pressKey(String key, int displayId) throws RemoteException {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return pressKey(key);
+        }
+        int keyCode;
+        switch (key.toLowerCase()) {
+            case "home": keyCode = KeyEvent.KEYCODE_HOME; break;
+            case "back": keyCode = KeyEvent.KEYCODE_BACK; break;
+            case "left": keyCode = KeyEvent.KEYCODE_DPAD_LEFT; break;
+            case "right": keyCode = KeyEvent.KEYCODE_DPAD_RIGHT; break;
+            case "up": keyCode = KeyEvent.KEYCODE_DPAD_UP; break;
+            case "down": keyCode = KeyEvent.KEYCODE_DPAD_DOWN; break;
+            case "center": keyCode = KeyEvent.KEYCODE_DPAD_CENTER; break;
+            case "menu": keyCode = KeyEvent.KEYCODE_MENU; break;
+            case "search": keyCode = KeyEvent.KEYCODE_SEARCH; break;
+            case "enter": keyCode = KeyEvent.KEYCODE_ENTER; break;
+            case "delete":
+            case "del": keyCode = KeyEvent.KEYCODE_DEL; break;
+            case "recent": keyCode = KeyEvent.KEYCODE_APP_SWITCH; break;
+            case "volume_up": keyCode = KeyEvent.KEYCODE_VOLUME_UP; break;
+            case "volume_down": keyCode = KeyEvent.KEYCODE_VOLUME_DOWN; break;
+            case "volume_mute": keyCode = KeyEvent.KEYCODE_VOLUME_MUTE; break;
+            case "camera": keyCode = KeyEvent.KEYCODE_CAMERA; break;
+            case "power": keyCode = KeyEvent.KEYCODE_POWER; break;
+            default: return false;
+        }
+        return device.pressKeyCode(keyCode, 0, displayId);
+    }
+
     /**
      * Simulates a short press using a key code. See KeyEvent.
      *
@@ -633,6 +707,11 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean pressKeyCode(int keyCode, int metaState) {
         return device.pressKeyCode(keyCode, metaState);
+    }
+
+    @Override
+    public boolean pressKeyCode(int keyCode, int metaState, int displayId) {
+        return device.pressKeyCode(keyCode, metaState, displayId);
     }
 
     /**
@@ -699,7 +778,7 @@ public class AutomatorServiceImpl implements AutomatorService {
         try {
             obj.toUiObject2().clear();
         } catch (NullPointerException | StaleObjectException e) {
-            device.findObject(obj.toUiSelector()).clearTextField();
+            findObject(obj).clearTextField();
         }
 
     }
@@ -714,7 +793,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public String getText(Selector obj) throws UiObjectNotFoundException {
         if (obj.toUiObject2() == null) {
-            return device.findObject(obj.toUiSelector()).getText();
+            return findObject(obj).getText();
         } else {
             return obj.toUiObject2().getText();
         }
@@ -735,7 +814,7 @@ public class AutomatorServiceImpl implements AutomatorService {
             obj.toUiObject2().setText(text);
             return true;
         } catch (NullPointerException | StaleObjectException e) {
-            return device.findObject(obj.toUiSelector()).setText(text);
+            return findObject(obj).setText(text);
         }
     }
 
@@ -749,7 +828,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean click(Selector obj) throws UiObjectNotFoundException {
         if (obj.toUiObject2() == null) {
-            return device.findObject(obj.toUiSelector()).click();
+            return findObject(obj).click();
         } else {
             obj.toUiObject2().click();
             return true;
@@ -766,7 +845,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean click(Selector obj, String corner) throws UiObjectNotFoundException {
-        return click(device.findObject(obj.toUiSelector()), corner);
+        return click(findObject(obj), corner);
     }
 
     private boolean click(UiObject obj, String corner) throws UiObjectNotFoundException {
@@ -792,7 +871,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean clickAndWaitForNewWindow(Selector obj, long timeout) throws UiObjectNotFoundException {
         if (obj.toUiObject2() == null) {
-            return device.findObject(obj.toUiSelector()).clickAndWaitForNewWindow(timeout);
+            return findObject(obj).clickAndWaitForNewWindow(timeout);
         } else {
             return obj.toUiObject2().clickAndWait(Until.newWindow(), timeout);
         }
@@ -808,7 +887,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean longClick(Selector obj) throws UiObjectNotFoundException {
         if (obj.toUiObject2() == null) {
-            return device.findObject(obj.toUiSelector()).longClick();
+            return findObject(obj).longClick();
         } else {
             obj.toUiObject2().longClick();
             return true;
@@ -825,7 +904,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean longClick(Selector obj, String corner) throws UiObjectNotFoundException {
-        return longClick(device.findObject(obj.toUiSelector()), corner);
+        return longClick(findObject(obj), corner);
     }
 
     private boolean longClick(UiObject obj, String corner) throws UiObjectNotFoundException {
@@ -851,11 +930,11 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean dragTo(Selector obj, Selector destObj, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return dragTo(device.findObject(obj.toUiSelector()), destObj, steps);
+        return dragTo(findObject(obj), destObj, steps);
     }
 
     private boolean dragTo(UiObject obj, Selector destObj, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return obj.dragTo(device.findObject(destObj.toUiSelector()), steps);
+        return obj.dragTo(findObject(destObj), steps);
     }
 
     /**
@@ -871,7 +950,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean dragTo(Selector obj, int destX, int destY, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return dragTo(device.findObject(obj.toUiSelector()), destX, destY, steps);
+        return dragTo(findObject(obj), destX, destY, steps);
     }
 
     private boolean dragTo(UiObject obj, int destX, int destY, int steps) throws UiObjectNotFoundException, NotImplementedException {
@@ -888,7 +967,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     public boolean exist(Selector obj) {
         if (obj.getChildOrSibling().length == 0
                 && (obj.getMask() & (Selector.MASK_INDEX | Selector.MASK_INSTANCE)) == 0) {
-            return device.findObject(obj.toBySelector()) != null;
+            return device.hasObject(obj.toBySelector(), obj.getDisplayId());
         }
         // BySelector is missing the conversion for index and instance.
         // UiSelector is fine
@@ -896,7 +975,7 @@ public class AutomatorServiceImpl implements AutomatorService {
         // https://developer.android.com/reference/androidx/test/uiautomator/BySelector
         // https://developer.android.com/reference/androidx/test/uiautomator/UiSelector
         // ref https://github.com/openatx/uiautomator2/issues/778
-        return device.findObject(obj.toUiSelector()).exists();
+        return findObject(obj).exists();
     }
 
     /**
@@ -912,7 +991,7 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (obj2 != null) {
             return ObjInfo.getObjInfo(obj2);
         }
-        return ObjInfo.getObjInfo(device.findObject(obj.toUiSelector()));
+        return ObjInfo.getObjInfo(findObject(obj));
     }
 
     /**
@@ -924,18 +1003,18 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public int count(Selector obj) {
         if ((obj.deepSelector().getMask() & Selector.MASK_INSTANCE) > 0) {
-            if (device.findObject(obj.toUiSelector()).exists()) return 1;
+            if (findObject(obj).exists()) return 1;
             else return 0;
         } else {
             UiSelector sel = obj.toUiSelector();
-            if (!device.findObject(sel).exists()) return 0;
+            if (!device.findObject(sel, obj.getDisplayId()).exists()) return 0;
             int low = 1;
             int high = 2;
 
             // Note: can not use `sel = sel.instance(high -1)`
             // because this will change first selector in chain not last.
             sel = obj.toUiSelector(high - 1);
-            while (device.findObject(sel).exists()) {
+            while (device.findObject(sel, obj.getDisplayId()).exists()) {
                 low = high;
                 high = high * 2;
                 sel = obj.toUiSelector(high - 1);
@@ -943,7 +1022,7 @@ public class AutomatorServiceImpl implements AutomatorService {
             while (high > low + 1) {
                 int mid = (low + high) / 2;
                 sel = obj.toUiSelector(mid - 1);
-                if (device.findObject(sel).exists()) low = mid;
+                if (device.findObject(sel, obj.getDisplayId()).exists()) low = mid;
                 else high = mid;
             }
             return low;
@@ -973,7 +1052,7 @@ public class AutomatorServiceImpl implements AutomatorService {
             UiSelector sel = obj.toUiSelector();
             for (int i = 0; i < total; i++) {
                 try {
-                    objs[i] = ObjInfo.getObjInfo(sel.instance(i));
+                    objs[i] = ObjInfo.getObjInfo(sel.instance(i), obj.getDisplayId());
                 } catch (UiObjectNotFoundException e) {
                 }
             }
@@ -995,7 +1074,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean gesture(Selector obj, Point startPoint1, Point startPoint2, Point endPoint1, Point endPoint2, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return gesture(device.findObject(obj.toUiSelector()), startPoint1, startPoint2, endPoint1, endPoint2, steps);
+        return gesture(findObject(obj), startPoint1, startPoint2, endPoint1, endPoint2, steps);
     }
 
     private boolean gesture(UiObject obj, Point startPoint1, Point startPoint2, Point endPoint1, Point endPoint2, int steps) throws UiObjectNotFoundException, NotImplementedException {
@@ -1014,7 +1093,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean pinchIn(Selector obj, int percent, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return pinchIn(device.findObject(obj.toUiSelector()), percent, steps);
+        return pinchIn(findObject(obj), percent, steps);
     }
 
     private boolean pinchIn(UiObject obj, int percent, int steps) throws UiObjectNotFoundException, NotImplementedException {
@@ -1033,7 +1112,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean pinchOut(Selector obj, int percent, int steps) throws UiObjectNotFoundException, NotImplementedException {
-        return pinchOut(device.findObject(obj.toUiSelector()), percent, steps);
+        return pinchOut(findObject(obj), percent, steps);
     }
 
     private boolean pinchOut(UiObject obj, int percent, int steps) throws UiObjectNotFoundException, NotImplementedException {
@@ -1051,7 +1130,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public boolean swipe(Selector obj, String dir, int steps) throws UiObjectNotFoundException {
-        return swipe(device.findObject(obj.toUiSelector()), dir, steps);
+        return swipe(findObject(obj), dir, steps);
     }
 
     private boolean swipe(UiObject item, String dir, int steps) throws UiObjectNotFoundException {
@@ -1077,7 +1156,7 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean swipe(Selector obj, String dir, float percent, int steps) throws UiObjectNotFoundException {
         if (obj.toUiObject2() == null) {
-            return swipe(device.findObject(obj.toUiSelector()), dir, steps);
+            return swipe(findObject(obj), dir, steps);
         }
         return swipe(obj.toUiObject2(), dir, percent, steps);
     }
@@ -1109,7 +1188,7 @@ public class AutomatorServiceImpl implements AutomatorService {
             // Hotfix because of https://github.com/openatx/uiautomator2/issues/140
         }
         // https://developer.android.com/reference/android/support/test/uiautomator/UiObject#waitforexists
-        return device.findObject(obj.toUiSelector()).waitForExists(timeout);
+        return findObject(obj).waitForExists(timeout);
     }
 
     /**
@@ -1127,7 +1206,7 @@ public class AutomatorServiceImpl implements AutomatorService {
         } catch (ClassCastException e) {
             Log.d("waitUntilGone got ClassCastException " + e);
         }
-        return device.findObject(obj.toUiSelector()).waitUntilGone(timeout);
+        return findObject(obj).waitUntilGone(timeout);
     }
 
     /**
@@ -1289,6 +1368,10 @@ public class AutomatorServiceImpl implements AutomatorService {
      * @param obj UiObject
      * @return the name of the UiObject
      */
+    private UiObject findObject(Selector selector) {
+        return device.findObject(selector.toUiSelector(), selector.getDisplayId());
+    }
+
     private String addUiObject(UiObject obj) {
         String key = UUID.randomUUID().toString();
         uiObjects.put(key, obj);
@@ -1421,7 +1504,7 @@ public class AutomatorServiceImpl implements AutomatorService {
      */
     @Override
     public String getUiObject(Selector selector) throws UiObjectNotFoundException {
-        return addUiObject(device.findObject(selector.toUiSelector()));
+        return addUiObject(findObject(selector));
     }
 
     /**

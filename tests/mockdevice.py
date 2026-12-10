@@ -88,7 +88,8 @@ def _node(cls: str = "android.widget.TextView",
         "bounds": _bounds(*bounds),
         "children": children or [],
     }
-    node.update({k.replace("_", "-"): v for k, v in extra.items()})
+    node.update({k.replace("_", "-"): ("true" if v is True else "false" if v is False else str(v))
+                 for k, v in extra.items()})
     return node
 
 
@@ -124,6 +125,27 @@ def default_screen() -> Dict[str, Any]:
                  bounds=(0, 0, 1080, 1920),
                  children=[content])
     return root
+
+
+def secondary_screen() -> Dict[str, Any]:
+    """A 720x1280 virtual display with text that only exists on that display."""
+    content = _node(
+        cls="android.widget.FrameLayout",
+        rid="android:id/content",
+        bounds=(0, 0, 720, 1280),
+        children=[
+            _node(text="Secondary", rid=PACKAGE + ":id/secondary",
+                  bounds=(40, 100, 680, 200), clickable=True),
+            _node(text="", cls="android.widget.EditText",
+                  rid=PACKAGE + ":id/secondary_input",
+                  bounds=(40, 300, 680, 400), focusable=True, focused=True,
+                  editable=True),
+        ])
+    return _node(cls="android.widget.FrameLayout",
+                 rid="android:id/decor_content_parent",
+                 bounds=(0, 0, 720, 1280),
+                 children=[content])
+
 
 
 def _iter_nodes(node: Dict[str, Any]):
@@ -211,7 +233,8 @@ class MockRPCError(Exception):
 
 def _matches(node: Dict[str, Any], selector: Dict[str, Any]) -> bool:
     for key, expected in selector.items():
-        if key in ("mask", "childOrSibling", "childOrSiblingSelector", "instance"):
+        if key in ("mask", "childOrSibling", "childOrSiblingSelector", "instance",
+                   "displayId"):
             continue
         if key == "text":
             if node.get("text", "") != expected:
@@ -313,6 +336,16 @@ class MockAdbDevice(AdbDevice):
                         "activity": MAIN_ACTIVITY if packages else None}
         self.next_pid = 5000
         self.screen = default_screen()
+        self.screens = {0: self.screen, 5: secondary_screen()}
+        # Existing display propagation tests use 2, 3 and 4 as stand-ins for a
+        # smaller virtual display. 5 has its own hierarchy for selector tests.
+        self.display_sizes = {
+            0: SCREEN_SIZE,
+            2: (720, 1280),
+            3: (720, 1280),
+            4: (720, 1280),
+            5: (720, 1280),
+        }
         self.files: Dict[str, bytes] = {}
         self.pushed: List[str] = []
         self.shell_calls: List[List[str]] = []
@@ -385,9 +418,12 @@ class MockAdbDevice(AdbDevice):
             self._screenshot_b64 = base64.b64encode(buf.getvalue()).decode()
         return self._screenshot_b64
 
-    def nodes(self) -> List[Dict[str, Any]]:
+    def nodes(self, display_id: int = 0) -> List[Dict[str, Any]]:
         """Flat node list; sibling indexes are assigned on the way."""
         flat = []
+        screen = self.screens.get(display_id)
+        if screen is None:
+            raise MockRPCError(-32000, "display %s not found" % display_id)
 
         def walk(node, index):
             node["index"] = str(index)
@@ -395,12 +431,14 @@ class MockAdbDevice(AdbDevice):
             for i, child in enumerate(node.get("children", [])):
                 walk(child, i)
 
-        walk(self.screen, 0)
+        walk(screen, 0)
         return flat
 
     def select(self, selector: Dict[str, Any]) -> List[Dict[str, Any]]:
         with self._lock:
-            found = [node for node in self.nodes() if _matches(node, selector)]
+            display_id = int(selector.get("displayId", 0))
+            found = [node for node in self.nodes(display_id)
+                     if _matches(node, selector)]
         instance = selector.get("instance")
         if instance is not None:
             instance = int(instance)
@@ -665,7 +703,14 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
             "productName": "Mock Phone",
         }
     if method == "dumpWindowHierarchy":
-        return screen_xml(device.screen)
+        display_id = params[3] if len(params) >= 4 else 0
+        screen = device.screens.get(display_id)
+        if screen is None:
+            raise MockRPCError(-32000, "display %s not found" % display_id)
+        return screen_xml(screen)
+    if method == "getDisplays":
+        return [{"id": display_id, "width": size[0], "height": size[1]}
+                for display_id, size in sorted(device.display_sizes.items())]
     if method == "takeScreenshot":
         return device.take_screenshot_b64()
     if method == "objInfo":
