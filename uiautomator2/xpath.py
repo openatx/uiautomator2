@@ -369,13 +369,18 @@ class XPathSelector(AbstractSelector):
         """find all matched elements"""
         elements = self._base_xpath.all(source)
 
-        # AND OR
+        # AND OR, keeping the matches in document order like an xpath union does,
+        # so get() returns the first match on the page
         if self._next_xpath and self._operator:
             next_els = self._next_xpath.all(source)
             if self._operator == Operator.AND:
-                elements = list(set(elements) & set(next_els))
+                next_set = set(next_els)
+                elements = [el for el in elements if el in next_set]
             elif self._operator == Operator.OR:
-                elements = list(set(elements) | set(next_els))
+                found = set(elements)
+                elements = elements + [el for el in next_els if el not in found]
+                position = {node: index for index, node in enumerate(source.root.iter())}
+                elements.sort(key=lambda el: position[el.elem])
             else:
                 raise ValueError("Invalid operator", self._operator)
         return elements

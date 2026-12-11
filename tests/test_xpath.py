@@ -272,3 +272,33 @@ def test_xml_element_parent_returns_nearest_matching_ancestor():
     assert el.parent("//android.widget.TextView") is None
     assert el.parent("//*[@resource-id='missing']") is None
     assert el.parent().bounds == (0, 0, 100, 50)
+
+
+def _rows_source(count: int) -> PageSource:
+    rows = "".join(
+        f'<node index="{i}" text="row{i}" resource-id="android:id/row" class="TextView" content-desc="" '
+        f'bounds="[0,{i * 10}][100,{i * 10 + 10}]" />'
+        for i in range(count)
+    )
+    return PageSource.parse(
+        '<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0">'
+        f'<node index="0" text="" class="FrameLayout" content-desc="" bounds="[0,0][100,{count * 10}]">{rows}</node>'
+        '</hierarchy>'
+    )
+
+
+def test_xpath_or_keeps_document_order():
+    source = _rows_source(30)
+    selector = XPathSelector("row29") | XPathSelector("@android:id/row")
+    texts = [el.text for el in selector.all(source)]
+    assert texts == ["row%d" % i for i in range(30)]
+
+    entry = XPathEntry(mock)
+    assert (entry("row29", source) | entry("row3", source) | entry("row7", source)).get(timeout=0).text == "row3"
+
+
+def test_xpath_and_keeps_document_order():
+    source = _rows_source(30)
+    selector = XPathSelector("@android:id/row") & XPathSelector("//TextView")
+    texts = [el.text for el in selector.all(source)]
+    assert texts == ["row%d" % i for i in range(30)]
