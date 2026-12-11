@@ -171,7 +171,9 @@ _commands = [
                 "default": "127.0.0.1:7912",
                 "help": "atx-agent listen address",
             },
-            {"args": ["--serial", "-s"], "type": str, "help": "serial number"},
+            # SUPPRESS keeps a --serial given before the subcommand, which the
+            # subcommand default None would overwrite
+            {"args": ["--serial", "-s"], "type": str, "default": argparse.SUPPRESS, "help": "serial number"},
             {
                 "args": ["serial_optional"],
                 "nargs": "?",
