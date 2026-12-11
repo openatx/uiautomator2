@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
-from uiautomator2.xpath import XMLElement, XPath, XPathElementNotFoundError, XPathEntry, XPathSelector, \
+from uiautomator2.xpath import PageSource, XMLElement, XPath, XPathElementNotFoundError, XPathEntry, XPathSelector, \
     convert_to_camel_case, is_xpath_syntax_ok, safe_xmlstr, str2bytes, strict_xpath
 
 mock = Mock()
@@ -249,3 +249,26 @@ def test_strict_xpath_endswith_matches_content_desc():
     assert len(XPathEntry(m)("%bar").all()) == 1
 
 
+
+
+def test_xml_element_parent_returns_nearest_matching_ancestor():
+    # parent(xpath) walked the ancestors from the root down and returned the
+    # outermost match, and it also looked at the element itself.
+    source = PageSource.parse(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<hierarchy rotation="0">'
+        '<node index="0" class="android.widget.FrameLayout" resource-id="row" bounds="[0,0][100,100]">'
+        '<node index="0" class="android.widget.LinearLayout" resource-id="row" bounds="[0,0][100,50]">'
+        '<node index="0" class="android.widget.TextView" text="Item" resource-id="row" bounds="[0,0][50,20]" />'
+        '</node>'
+        '</node>'
+        '</hierarchy>'
+    )
+    el = source.find_elements("//*[@text='Item']")[0]
+
+    assert el.parent("@row").bounds == (0, 0, 100, 50)
+    assert el.parent("//*").bounds == (0, 0, 100, 50)
+    assert el.parent("//android.widget.FrameLayout").bounds == (0, 0, 100, 100)
+    assert el.parent("//android.widget.TextView") is None
+    assert el.parent("//*[@resource-id='missing']") is None
+    assert el.parent().bounds == (0, 0, 100, 50)

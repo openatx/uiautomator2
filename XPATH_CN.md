@@ -58,7 +58,7 @@ def main():
     d.xpath('//android.widget.Button').xpath('//*[@text="私人FM"]')
     
     d.xpath('//*[@text="私人FM"]').parent() # 定位到父元素
-    d.xpath('//*[@text="私人FM"]').parent("@android:list") # 定位到符合条件的父元素
+    d.xpath('//*[@text="私人FM"]').parent("@android:list") # 定位到最近的符合条件的祖先元素, 没有则返回 None
 
 	# 包含child的时候，不建议在使用多条件的xpath，因为容易搞混
 	d.xpath('@android:id/list').child('/android.widget.TextView').click()

@@ -624,26 +624,32 @@ class XMLElement(object):
 
     def parent(self, xpath: Optional[str] = None) -> Union["XMLElement", None]:
         """
-        Returns parent element
+        Returns the parent element, or with xpath the nearest ancestor that matches it
+
+        Args:
+            xpath (str): optional xpath; only ancestors are considered, never
+                the element itself
+
+        Returns:
+            XMLElement or None: None when xpath is given and no ancestor matches
         """
         if xpath is None:
             return XMLElement(self.elem.getparent())
 
         root = self.elem.getroottree()
-        e = self.elem
-        els = []
-        while e is not None and e != root:
-            els.append(e)
-            e = e.getparent()
-
         xpath = strict_xpath(xpath)
         matches = root.xpath(
             xpath, namespaces={"re": "http://exslt.org/regular-expressions"}
         )
-        all_paths = [root.getpath(m) for m in matches]
-        for e in reversed(els):
+        all_paths = {root.getpath(m) for m in matches}
+        # Start at the direct parent: the element itself is not an ancestor,
+        # and walking up means the first match is the nearest one.
+        e = self.elem.getparent()
+        while e is not None:
             if root.getpath(e) in all_paths:
                 return XMLElement(e)
+            e = e.getparent()
+        return None
 
     @functools.cached_property
     def bounds(self) -> Tuple[int, int, int, int]:
