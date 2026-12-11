@@ -302,3 +302,29 @@ def test_xpath_and_keeps_document_order():
     selector = XPathSelector("@android:id/row") & XPathSelector("//TextView")
     texts = [el.text for el in selector.all(source)]
     assert texts == ["row%d" % i for i in range(30)]
+
+
+def test_xpath_and_keeps_only_the_matches_of_both_sides():
+    source = _rows_source(30)
+    selector = XPathSelector("@android:id/row") & XPathSelector("row7")
+    assert [el.text for el in selector.all(source)] == ["row7"]
+
+    selector = XPathSelector("//TextView") & (XPathSelector("row9") | XPathSelector("row2"))
+    assert [el.text for el in selector.all(source)] == ["row2", "row9"]
+
+
+def test_xpath_and_or_of_attribute_values():
+    # an xpath that ends in an attribute gives strings instead of nodes: AND and OR
+    # still return each value once, now in the order of the nodes they come from
+    source = _rows_source(30)
+    selector = XPathSelector("//*[@text='row4']/@text") | XPathSelector("//*[@text='row1']/@text")
+    assert [str(el.elem) for el in selector.all(source)] == ["row1", "row4"]
+
+    selector = XPathSelector("//TextView/@resource-id") | XPathSelector("//*[@text='row1']/@resource-id")
+    assert [str(el.elem) for el in selector.all(source)] == ["android:id/row"]
+
+    selector = XPathSelector("//TextView/@text") & XPathSelector("//*[@text='row4' or @text='row1']/@text")
+    assert [str(el.elem) for el in selector.all(source)] == ["row1", "row4"]
+
+    selector = XPathSelector("//TextView/@resource-id") & XPathSelector("//TextView/@resource-id")
+    assert [str(el.elem) for el in selector.all(source)] == ["android:id/row"]
