@@ -1,6 +1,7 @@
 # coding: utf-8
 #
 
+import sys
 import threading
 import time
 
@@ -101,3 +102,32 @@ def test_with_package_resource():
     with pytest.raises(FileNotFoundError):
         with utils.with_package_resource("nonexistent_file.xyz") as _:
             pass
+
+
+def test_with_package_resource_next_to_the_program(tmp_path, monkeypatch):
+    # a pyinstaller or nuitka build ships the assets/ folder made by copy-assets
+    # next to its executable, and may be started from any directory
+    program_dir = tmp_path / "dist"
+    (program_dir / "assets").mkdir(parents=True)
+    program = program_dir / "myapp"
+    program.write_bytes(b"")
+    asset = program_dir / "assets" / "only-next-to-the-program.bin"
+    asset.write_bytes(b"asset")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.chdir(tmp_path)
+
+    with utils.with_package_resource("assets/only-next-to-the-program.bin") as asset_path:
+        assert asset_path == asset
+
+
+def test_with_package_resource_in_the_program_directory(tmp_path, monkeypatch):
+    # `python <directory>` runs its __main__.py with the directory as sys.argv[0]
+    program_dir = tmp_path / "app"
+    (program_dir / "assets").mkdir(parents=True)
+    asset = program_dir / "assets" / "only-in-the-program-directory.bin"
+    asset.write_bytes(b"asset")
+    monkeypatch.setattr(sys, "argv", [str(program_dir)])
+    monkeypatch.chdir(tmp_path)
+
+    with utils.with_package_resource("assets/only-in-the-program-directory.bin") as asset_path:
+        assert asset_path == asset
