@@ -57,12 +57,18 @@ def with_package_resource(filename: str) -> typing.Generator[pathlib.Path, None,
     
     # check if binary folder contains
     # sys.argv[0] is the executable itself for a pyinstaller or nuitka build,
-    # and a directory only for `python <directory>`
+    # and a directory only for `python <directory>`.
+    # A frozen program started by name through PATH has only that name in sys.argv[0],
+    # but the path of its executable in sys.executable
+    binary_dirs = []
+    if getattr(sys, "frozen", False):
+        binary_dirs.append(pathlib.Path(sys.executable).parent)
     binary_path = pathlib.Path(sys.argv[0])
-    binary_dir = binary_path if binary_path.is_dir() else binary_path.parent
-    if (binary_dir / filename).exists():
-        yield binary_dir / filename
-        return
+    binary_dirs.append(binary_path if binary_path.is_dir() else binary_path.parent)
+    for binary_dir in binary_dirs:
+        if (binary_dir / filename).exists():
+            yield binary_dir / filename
+            return
     
     # check if running program directory contains
     if (pathlib.Path.cwd() / filename).exists():

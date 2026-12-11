@@ -131,3 +131,54 @@ def test_with_package_resource_in_the_program_directory(tmp_path, monkeypatch):
 
     with utils.with_package_resource("assets/only-in-the-program-directory.bin") as asset_path:
         assert asset_path == asset
+
+
+def test_with_package_resource_next_to_a_frozen_program_started_by_name(tmp_path, monkeypatch):
+    # started through PATH, sys.argv[0] is only the name of the program,
+    # while a frozen program's sys.executable is the path of its executable
+    program_dir = tmp_path / "dist"
+    (program_dir / "assets").mkdir(parents=True)
+    program = program_dir / "myapp"
+    program.write_bytes(b"")
+    asset = program_dir / "assets" / "next-to-the-frozen-program.bin"
+    asset.write_bytes(b"asset")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(program))
+    monkeypatch.setattr(sys, "argv", ["myapp"])
+    monkeypatch.chdir(tmp_path)
+
+    with utils.with_package_resource("assets/next-to-the-frozen-program.bin") as asset_path:
+        assert asset_path == asset
+
+
+def test_with_package_resource_prefers_the_program_directory_to_the_current_directory(tmp_path, monkeypatch):
+    program_dir = tmp_path / "dist"
+    (program_dir / "assets").mkdir(parents=True)
+    program = program_dir / "myapp"
+    program.write_bytes(b"")
+    asset = program_dir / "assets" / "in-both-directories.bin"
+    asset.write_bytes(b"program")
+    work_dir = tmp_path / "work"
+    (work_dir / "assets").mkdir(parents=True)
+    (work_dir / "assets" / "in-both-directories.bin").write_bytes(b"cwd")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.chdir(work_dir)
+
+    with utils.with_package_resource("assets/in-both-directories.bin") as asset_path:
+        assert asset_path == asset
+
+
+def test_with_package_resource_in_the_current_directory(tmp_path, monkeypatch):
+    program_dir = tmp_path / "dist"
+    program_dir.mkdir()
+    program = program_dir / "myapp"
+    program.write_bytes(b"")
+    work_dir = tmp_path / "work"
+    (work_dir / "assets").mkdir(parents=True)
+    asset = work_dir / "assets" / "only-in-the-current-directory.bin"
+    asset.write_bytes(b"cwd")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.chdir(work_dir)
+
+    with utils.with_package_resource("assets/only-in-the-current-directory.bin") as asset_path:
+        assert asset_path.resolve() == asset.resolve()
