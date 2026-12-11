@@ -267,6 +267,8 @@ def test_xml_element_parent_returns_nearest_matching_ancestor():
     el = source.find_elements("//*[@text='Item']")[0]
 
     assert el.parent("@row").bounds == (0, 0, 100, 50)
+    assert el.parent("//*").bounds == (0, 0, 100, 50)
     assert el.parent("//android.widget.FrameLayout").bounds == (0, 0, 100, 100)
     assert el.parent("//android.widget.TextView") is None
+    assert el.parent("//*[@resource-id='missing']") is None
     assert el.parent().bounds == (0, 0, 100, 50)
