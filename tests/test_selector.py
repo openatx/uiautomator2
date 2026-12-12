@@ -224,3 +224,28 @@ def test_exists_string_selector_from_child_by_xxx_falls_back_to_exist():
 
     assert bool(obj.exists) is True
     jsonrpc.exist.assert_called_once_with("ui-object-handle")
+
+
+def make_counted_ui_object(count):
+    session = Mock()
+    session.jsonrpc.count.return_value = count
+    return UiObject(session, Selector(text="OK")), session.jsonrpc
+
+
+def test_getitem_negative_index_counts_from_the_end():
+    obj, _ = make_counted_ui_object(3)
+    assert obj[-1].selector["instance"] == 2
+    assert obj[-3].selector["instance"] == 0
+
+
+def test_getitem_negative_index_past_the_count_raises_index_error():
+    # obj[-4] with 3 matches must fail like a list, and also under python -O
+    obj, _ = make_counted_ui_object(3)
+    with pytest.raises(IndexError, match="index -4 is out of range, 3 elements match"):
+        obj[-4]
+
+
+def test_getitem_negative_index_without_matches_raises_index_error():
+    obj, _ = make_counted_ui_object(0)
+    with pytest.raises(IndexError):
+        obj[-1]

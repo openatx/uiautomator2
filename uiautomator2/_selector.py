@@ -541,7 +541,9 @@ class UiObject(object):
             selector['instance'] = 0
             del selector['instance']
             count = self.jsonrpc.count(selector)
-            assert instance + count >= 0
+            if instance + count < 0:
+                raise IndexError(
+                    f"index {instance} is out of range, {count} elements match")
             instance += count
 
         selector.update_instance(instance)
