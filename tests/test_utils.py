@@ -182,3 +182,65 @@ def test_with_package_resource_in_the_current_directory(tmp_path, monkeypatch):
 
     with utils.with_package_resource("assets/only-in-the-current-directory.bin") as asset_path:
         assert asset_path.resolve() == asset.resolve()
+
+
+def test_with_package_resource_prefers_the_frozen_executable_directory(tmp_path, monkeypatch):
+    # sys.executable is authoritative for a frozen program; sys.argv[0] may be
+    # only the name it was invoked with
+    executable_dir = tmp_path / "dist"
+    (executable_dir / "assets").mkdir(parents=True)
+    executable = executable_dir / "myapp"
+    executable.write_bytes(b"")
+    asset = executable_dir / "assets" / "in-every-directory.bin"
+    asset.write_bytes(b"executable")
+    invoked_dir = tmp_path / "bin"
+    (invoked_dir / "assets").mkdir(parents=True)
+    invoked = invoked_dir / "myapp"
+    invoked.write_bytes(b"")
+    (invoked_dir / "assets" / "in-every-directory.bin").write_bytes(b"argv0")
+    work_dir = tmp_path / "work"
+    (work_dir / "assets").mkdir(parents=True)
+    (work_dir / "assets" / "in-every-directory.bin").write_bytes(b"cwd")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(executable))
+    monkeypatch.setattr(sys, "argv", [str(invoked)])
+    monkeypatch.chdir(work_dir)
+
+    with utils.with_package_resource("assets/in-every-directory.bin") as asset_path:
+        assert asset_path == asset
+
+
+def test_with_package_resource_prefers_the_package_to_the_program_directory(tmp_path, monkeypatch):
+    # a package asset must keep winning over an assets/ folder next to the program
+    program_dir = tmp_path / "dist"
+    (program_dir / "assets").mkdir(parents=True)
+    program = program_dir / "myapp"
+    program.write_bytes(b"")
+    fake_asset = program_dir / "assets" / "sync.sh"
+    fake_asset.write_bytes(b"not the package copy")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.chdir(program_dir)
+
+    with utils.with_package_resource("assets/sync.sh") as asset_path:
+        assert asset_path.resolve() != fake_asset.resolve()
+
+
+def test_with_package_resource_ignores_a_directory_named_like_a_frozen_program(tmp_path, monkeypatch):
+    # A frozen program started by name has only that name in sys.argv[0]; a
+    # directory with the same name in the current directory is not its folder.
+    executable_dir = tmp_path / "dist"
+    executable_dir.mkdir()
+    executable = executable_dir / "myapp"
+    executable.write_bytes(b"")
+    work_dir = tmp_path / "work"
+    (work_dir / "myapp" / "assets").mkdir(parents=True)
+    (work_dir / "myapp" / "assets" / "only-in-a-same-named-directory.bin").write_bytes(
+        b"not the program")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(executable))
+    monkeypatch.setattr(sys, "argv", ["myapp"])
+    monkeypatch.chdir(work_dir)
+
+    with pytest.raises(FileNotFoundError):
+        with utils.with_package_resource("assets/only-in-a-same-named-directory.bin") as _:
+            pass
