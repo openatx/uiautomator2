@@ -36,13 +36,19 @@ def _selector_has_instance(selector) -> bool:
 @contextlib.contextmanager
 def with_package_resource(filename: str) -> typing.Generator[pathlib.Path, None, None]:
     """
-    Context manager to access a package asset file using importlib.resources.
-    
+    Context manager to access a package asset file.
+
+    The package resource is tried first, so bundled and `pip` installs keep
+    using their own copy. A program shipped with the assets/ folder made by
+    `uiautomator2 copy-assets` is then served from the directory of the
+    executable (frozen builds) and of `sys.argv[0]` (`python <directory>`
+    uses the directory itself), and finally from the current directory.
+
     Args:
         filename (str): The name of the file to locate.
-    
+
     Yields:
-        str: The full path to the located file.
+        pathlib.Path: The full path to the located file.
     """
     try:
         from importlib.resources import as_file, files
@@ -56,10 +62,24 @@ def with_package_resource(filename: str) -> typing.Generator[pathlib.Path, None,
             return
     
     # check if binary folder contains
+    # A frozen program started by name through PATH has only that name in
+    # sys.argv[0], but the path of its executable in sys.executable.
+    frozen = getattr(sys, "frozen", False)
+    binary_dirs = []
+    if frozen and sys.executable:
+        binary_dirs.append(pathlib.Path(sys.executable).parent)
     binary_path = pathlib.Path(sys.argv[0])
-    if (binary_path / filename).exists():
-        yield binary_path / filename
-        return
+    # sys.argv[0] is a directory only for `python <directory>`. For a frozen
+    # program it is the executable, so a same-named directory in the current
+    # directory must not be mistaken for the program directory.
+    if binary_path.is_dir() and not frozen:
+        binary_dirs.append(binary_path)
+    else:
+        binary_dirs.append(binary_path.parent)
+    for binary_dir in binary_dirs:
+        if (binary_dir / filename).exists():
+            yield binary_dir / filename
+            return
     
     # check if running program directory contains
     if (pathlib.Path.cwd() / filename).exists():
