@@ -602,6 +602,8 @@ class MockAdbDevice(AdbDevice):
                 "    PackageSignatures{1234 [deadbeef]}\n"
                 "    targetSdk=34\n"
                 "    android.permission.CAMERA: granted=false\n"
+                "    com.android.voicemail.permission.ADD_VOICEMAIL: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED]\n"
+                "    android.permission.RECORD_AUDIO: granted=true, flags=[ USER_SET]\n"
             ) % package
         if args[:1] == ["window"]:
             return ""

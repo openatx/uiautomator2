@@ -1042,7 +1042,9 @@ class _AppMixIn(AbstractShell):
             logger.warning("auto grant permissions only support app targetSdk >= 22")
             return
             
-        permissions = re.findall(r'(android\.\w*\.?permission\.\w+): granted=false', dumpsys_package_output)
+        # Match the whole name at the start of the line: some runtime permissions, such as
+        # com.android.voicemail.permission.ADD_VOICEMAIL, do not start with "android."
+        permissions = re.findall(r'^\s*(\S+\.permission\.\w+): granted=false', dumpsys_package_output, re.M)
         for permission in permissions:
             self.shell(['pm', 'grant', package_name, permission])
             logger.info(f'auto grant permission {permission}')
