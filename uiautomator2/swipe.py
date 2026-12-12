@@ -20,7 +20,7 @@ class SwipeExt(object):
                  **kwargs):
         """
         Args:
-            direction (str): one of "left", "right", "up", "bottom" or Direction.LEFT
+            direction (str): one of "left", "right", "up", "down" or Direction.LEFT
             scale (float): percent of swipe, range (0, 1.0]
             box (tuple): None or [lx, ly, rx, ry]
             kwargs: used as kwargs in d.swipe
@@ -57,4 +57,4 @@ class SwipeExt(object):
         elif direction == Direction.DOWN:
             _swipe(center, bottom) # from center to bottom
         else:
-            raise ValueError("Unknown direction:", direction)
+            raise ValueError(f"Unknown direction: {direction!r}")
