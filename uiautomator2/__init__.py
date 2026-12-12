@@ -332,17 +332,23 @@ class _Device(_BaseClient):
 
     def long_click(self, x, y, duration: float = .5, display_id: int = 0):
         '''long click at arbitrary coordinates.
-        
+
+        The press is sent as a zero-length swipe instead of a click with a
+        duration. Some devices ignore a second long click at the same point
+        when it is injected as a single click, while a swipe gesture is always
+        treated as a new gesture.
+
         Args:
             duration (float): seconds of pressed
         '''
         _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y, display_id)
+        steps = max(2, int(duration * 200))
         with self._operation_delay("click"):
             if display_id == 0:
-                self.jsonrpc.click(x, y, int(duration*1000))
+                self.jsonrpc.swipe(x, y, x, y, steps)
             else:
-                self.jsonrpc.click(x, y, int(duration*1000), display_id)
+                self.jsonrpc.swipe(x, y, x, y, steps, display_id)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None, steps: Optional[int] = None, display_id: int = 0):
         """

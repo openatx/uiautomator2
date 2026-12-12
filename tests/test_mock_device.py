@@ -211,7 +211,17 @@ def test_element_click_and_long_click(d, fake):
     assert fake.last_rpc("click") == [540.0, 360.0]
 
     d(text="Settings").long_click(duration=0.4)
-    assert fake.last_rpc("click") == [540.0, 360.0, 400]
+    assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
+
+
+def test_element_repeated_long_click_sends_two_gestures(d, fake):
+    before = len(fake.rpc_calls_of("swipe"))
+    d(text="Settings").long_click(duration=0.4)
+    d(text="Settings").long_click(duration=0.4)
+    assert fake.rpc_calls_of("swipe")[before:] == [
+        [540.0, 360.0, 540.0, 360.0, 80],
+        [540.0, 360.0, 540.0, 360.0, 80],
+    ]
 
 
 def test_click_exists(d, fake):
@@ -473,7 +483,7 @@ def test_coordinate_operations_default_display_compatibility(d, fake):
         assert fake.last_rpc("click") == [540, 960]
 
         d.long_click(100, 200, duration=0.4, **display_kwargs)
-        assert fake.last_rpc("click") == [100, 200, 400]
+        assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80]
 
         before_len = len(fake.rpc_calls)
         d.double_click(120, 240, duration=0.01, **display_kwargs)
@@ -507,7 +517,7 @@ def test_coordinate_operations_secondary_display_propagation(d, fake):
     assert fake.last_rpc("click") == [360, 640, 100, 2]
 
     d.long_click(100, 200, duration=0.4, display_id=2)
-    assert fake.last_rpc("click") == [100, 200, 400, 2]
+    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80, 2]
 
     before_len = len(fake.rpc_calls)
     d.double_click(0.25, 0.25, duration=0.01, display_id=3)
@@ -638,7 +648,7 @@ def test_display_selector_actions_inject_on_target_display(d, fake):
     assert fake.last_rpc("click") == [360, 150, 100, 5]
 
     el.long_click(duration=0.4)
-    assert fake.last_rpc("click") == [360, 150, 400, 5]
+    assert fake.last_rpc("swipe") == [360, 150, 360, 150, 80, 5]
 
     el.swipe("left", steps=5)
     assert fake.last_rpc("swipe") == [360, 150, 40, 150, 5, 5]
