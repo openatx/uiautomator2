@@ -338,12 +338,16 @@ class _Device(_BaseClient):
         when it is injected as a single click, while a swipe gesture is always
         treated as a new gesture.
 
+        Note: duration is approximated as ``steps * 5ms`` (e.g. ``duration=1.0``
+        yields ~1s, but very large durations may approach the JSON-RPC 10s
+        timeout). The steps value is capped to avoid exceeding the timeout.
+
         Args:
-            duration (float): seconds of pressed
+            duration (float): seconds of pressed (approximate)
         '''
         _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y, display_id)
-        steps = max(2, int(duration * 200))
+        steps = max(2, min(int(duration * 200), 1800))
         with self._operation_delay("click"):
             if display_id == 0:
                 self.jsonrpc.swipe(x, y, x, y, steps)
