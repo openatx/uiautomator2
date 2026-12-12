@@ -386,7 +386,9 @@ def test_app_lifecycle(d, fake):
 
 def test_app_auto_grant_permissions(d, fake):
     d.app_auto_grant_permissions(PACKAGE)
-    assert ["pm", "grant", PACKAGE, "android.permission.CAMERA"] in fake.shell_calls
+    grants = [call[3] for call in fake.shell_calls if call[:3] == ["pm", "grant", PACKAGE]]
+    # the whole permission name, also when it does not start with "android."
+    assert grants == ["android.permission.CAMERA", "com.android.voicemail.permission.ADD_VOICEMAIL"]
 
 
 def test_session(d):
