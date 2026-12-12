@@ -258,6 +258,14 @@ def test_swipe_ext(d, fake):
     d.swipe_ext("up", box=(0, 0, 1000, 1000))
     assert fake.last_rpc("swipe") == [500, 500, 500, 49, 55]
 
+    d.swipe_ext("down")
+    assert fake.last_rpc("swipe") == [540, 960, 540, 1825, 55]
+
+
+def test_swipe_ext_unknown_direction(d, fake):
+    with pytest.raises(ValueError, match=r"^Unknown direction: 'bottom'$"):
+        d.swipe_ext("bottom")
+
 
 def test_press_and_keyevent(d, fake):
     assert d.press("home") is True
