@@ -328,3 +328,11 @@ def test_xpath_and_or_of_attribute_values():
 
     selector = XPathSelector("//TextView/@resource-id") & XPathSelector("//TextView/@resource-id")
     assert [str(el.elem) for el in selector.all(source)] == ["android:id/row"]
+
+
+def test_xpath_or_document_order_uses_the_given_source():
+    # the node positions are cached on the PageSource, two dumps must not share them
+    small, large = _rows_source(3), _rows_source(30)
+    selector = XPathSelector("row2") | XPathSelector("row0")
+    assert [el.text for el in selector.all(small)] == ["row0", "row2"]
+    assert [el.text for el in selector.all(large)] == ["row0", "row2"]

@@ -164,6 +164,15 @@ class PageSource:
             node.tag = safe_xmlstr(node.attrib.pop("class", "")) or "node"
         return _root
 
+    @functools.cached_property
+    def _node_positions(self) -> Dict[etree._Element, int]:
+        """Document position of every node, used to sort the matches of an OR.
+
+        Cached because one PageSource carries every selector built from the same
+        dump, and walking the whole tree for each of them is waste.
+        """
+        return {node: index for index, node in enumerate(self.root.iter())}
+
     def find_elements(self, xpath: str) -> List["XMLElement"]:
         matches = self.root.xpath(xpath, namespaces={"re": "http://exslt.org/regular-expressions"})
         return [XMLElement(node) for node in matches]
@@ -314,7 +323,7 @@ def _unique(elements: Iterable["XMLElement"]) -> List["XMLElement"]:
 
 
 def _document_order_key(source: PageSource) -> Callable[["XMLElement"], int]:
-    position = {node: index for index, node in enumerate(source.root.iter())}
+    position = source._node_positions
 
     def key(el: "XMLElement") -> int:
         node = el.elem
