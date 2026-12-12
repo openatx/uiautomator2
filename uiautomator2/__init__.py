@@ -339,15 +339,28 @@ class _Device(_BaseClient):
         treated as a new gesture.
 
         Note: duration is approximated as ``steps * 5ms`` (e.g. ``duration=1.0``
-        yields ~1s, but very large durations may approach the JSON-RPC 10s
-        timeout). The steps value is capped to avoid exceeding the timeout.
+        yields ~1s). Very large durations may approach the JSON-RPC timeout
+        (``HTTP_TIMEOUT = 300`` seconds). For very large durations a warning
+        is raised, consistent with ``swipe()`` handling of ``duration``/``steps``.
+
+        Some device implementations cancel long-press when any ACTION_MOVE
+        is received; zero-length swipes avoid this for native views but may
+        not work for custom gesture handlers. See :ref:`long-click-tradeoff`
+        for discussion.
 
         Args:
             duration (float): seconds of pressed (approximate)
         '''
         _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y, display_id)
-        steps = max(2, min(int(duration * 200), 1800))
+        steps = max(2, int(duration * 200))
+        if duration > 9:
+            warnings.warn(
+                f"long_click duration={duration}s approximated as {steps} steps "
+                f"({steps * 5}ms). This may approach the JSON-RPC timeout of "
+                f"{HTTP_TIMEOUT}s.",
+                UserWarning,
+            )
         with self._operation_delay("click"):
             if display_id == 0:
                 self.jsonrpc.swipe(x, y, x, y, steps)

@@ -214,7 +214,14 @@ def test_element_click_and_long_click(d, fake):
     assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
 
 
-def test_element_repeated_long_click_sends_two_gestures(d, fake):
+def test_long_click_twice_sends_two_swipe_rpcs(d, fake):
+    """Assert that two long_click calls send two swipe RPCs.
+
+    Note: the mock endpoint does not deduplicate gestures, so this only
+    verifies the client sent two RPCs. The actual #810 behavior (second
+    long-click at same point being merged/ignored on real hardware) must
+    be verified on a physical device (OPPO / vivo / Xiaomi).
+    """
     before = len(fake.rpc_calls_of("swipe"))
     d(text="Settings").long_click(duration=0.4)
     d(text="Settings").long_click(duration=0.4)
