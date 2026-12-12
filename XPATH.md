@@ -134,6 +134,9 @@ d.xpath('@android:id/list').child('/android.widget.TextView').click()
 ((d.xpath("NFC") | d.xpath("@android:id/item")) & d.xpath("//android.widget.TextView")).get()
 ```
 
+The matches of `&` and `|` are returned in document order, the same as an xpath
+union (`a | b`), so `.get()` returns the first match on the page.
+
 ### Operations of `XMLElement`
 
 ```python

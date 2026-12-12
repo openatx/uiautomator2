@@ -131,6 +131,9 @@ d.xpath('@android:id/list').child('/android.widget.TextView').click()
 
 # 复杂一点也支持
 ((d.xpath("NFC") | d.xpath("@android:id/item")) & d.xpath("//android.widget.TextView")).get()
+```
+
+`&` 和 `|` 的匹配结果按文档顺序返回，与 xpath 的并集（`a | b`）一致，因此 `.get()` 返回页面上的第一个匹配元素。
 
 ### `XMLElement`的操作
 

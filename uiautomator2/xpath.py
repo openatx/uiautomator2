@@ -10,7 +10,7 @@ import functools
 import logging
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from lxml import etree
 from PIL import Image
@@ -164,6 +164,15 @@ class PageSource:
             node.tag = safe_xmlstr(node.attrib.pop("class", "")) or "node"
         return _root
 
+    @functools.cached_property
+    def _node_positions(self) -> Dict[etree._Element, int]:
+        """Document position of every node, used to sort the matches of an OR.
+
+        Cached because one PageSource carries every selector built from the same
+        dump, and walking the whole tree for each of them is waste.
+        """
+        return {node: index for index, node in enumerate(self.root.iter())}
+
     def find_elements(self, xpath: str) -> List["XMLElement"]:
         matches = self.root.xpath(xpath, namespaces={"re": "http://exslt.org/regular-expressions"})
         return [XMLElement(node) for node in matches]
@@ -302,6 +311,31 @@ class AbstractSelector(abc.ABC):
         pass
     
 
+def _unique(elements: Iterable["XMLElement"]) -> List["XMLElement"]:
+    """Drop repeated matches and keep the first one, as the set the matches went through did"""
+    seen = set()
+    unique = []
+    for el in elements:
+        if el not in seen:
+            seen.add(el)
+            unique.append(el)
+    return unique
+
+
+def _document_order_key(source: PageSource) -> Callable[["XMLElement"], int]:
+    position = source._node_positions
+
+    def key(el: "XMLElement") -> int:
+        node = el.elem
+        # an xpath ending in an attribute or text() (e.g. //TextView/@text) gives strings,
+        # and lxml keeps the element such a string was read from as its parent
+        if node not in position and hasattr(node, "getparent"):
+            node = node.getparent()
+        return position.get(node, -1)
+
+    return key
+
+
 class XPathSelector(AbstractSelector):
     def __init__(self, value: Union[str, XPath, AbstractSelector]):
         if isinstance(value, str):
@@ -369,13 +403,16 @@ class XPathSelector(AbstractSelector):
         """find all matched elements"""
         elements = self._base_xpath.all(source)
 
-        # AND OR
+        # AND OR, keeping the matches in document order like an xpath union does,
+        # so get() returns the first match on the page
         if self._next_xpath and self._operator:
             next_els = self._next_xpath.all(source)
             if self._operator == Operator.AND:
-                elements = list(set(elements) & set(next_els))
+                next_set = set(next_els)
+                elements = _unique(el for el in elements if el in next_set)
             elif self._operator == Operator.OR:
-                elements = list(set(elements) | set(next_els))
+                elements = _unique(elements + next_els)
+                elements.sort(key=_document_order_key(source))
             else:
                 raise ValueError("Invalid operator", self._operator)
         return elements
