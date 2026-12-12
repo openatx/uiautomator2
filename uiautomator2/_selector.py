@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 from PIL import Image
 
 from uiautomator2._proto import SCROLL_STEPS
-from uiautomator2.exceptions import HTTPError, UiObjectNotFoundError
+from uiautomator2.exceptions import HTTPError, RPCUnknownError, UiObjectNotFoundError
 from uiautomator2.utils import Exists, intersect
 
 # Stand-in for a failed optional scroll search. The text is very unlikely to
@@ -215,7 +215,13 @@ class UiObject(object):
     @property
     def info(self):
         '''ui object info.'''
-        return self.jsonrpc.objInfo(self.selector)
+        for attempt in range(3):
+            try:
+                return self.jsonrpc.objInfo(self.selector)
+            except RPCUnknownError as e:
+                if "StaleObjectException" not in str(e) or attempt == 2:
+                    raise
+                time.sleep(0.1)
 
     def info_list(self) -> List[Dict]:
         '''all matched ui objects info list.'''

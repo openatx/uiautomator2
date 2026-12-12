@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import pytest
 
 from uiautomator2._selector import Selector, UiObject
-from uiautomator2.exceptions import UiObjectNotFoundError
+from uiautomator2.exceptions import RPCUnknownError, UiObjectNotFoundError
 
 
 def make_ui_object(wait_timeout):
@@ -21,6 +21,44 @@ def make_not_found_error():
         "code": -32002,
         "message": "uiautomator.UiObjectNotFoundException",
     })
+
+
+def test_info_retries_stale_object_exception():
+    obj, jsonrpc = make_ui_object(20.0)
+    error = RPCUnknownError("Unknown RPC error: -32001 StaleObjectException")
+    info = {"bounds": {"left": 0, "top": 0, "right": 10, "bottom": 10}}
+    jsonrpc.objInfo.side_effect = [error, info]
+
+    with patch("uiautomator2._selector.time.sleep") as sleep:
+        assert obj.info == info
+
+    assert jsonrpc.objInfo.call_count == 2
+    sleep.assert_called_once_with(0.1)
+
+
+def test_info_does_not_retry_other_rpc_errors():
+    obj, jsonrpc = make_ui_object(20.0)
+    jsonrpc.objInfo.side_effect = RPCUnknownError("Unknown RPC error: other")
+
+    with patch("uiautomator2._selector.time.sleep") as sleep:
+        with pytest.raises(RPCUnknownError, match="other"):
+            obj.info
+
+    assert jsonrpc.objInfo.call_count == 1
+    sleep.assert_not_called()
+
+
+def test_info_reraises_stale_object_after_three_attempts():
+    obj, jsonrpc = make_ui_object(20.0)
+    error = RPCUnknownError("Unknown RPC error: -32001 StaleObjectException")
+    jsonrpc.objInfo.side_effect = [error, error, error]
+
+    with patch("uiautomator2._selector.time.sleep") as sleep:
+        with pytest.raises(RPCUnknownError, match="StaleObjectException"):
+            obj.info
+
+    assert jsonrpc.objInfo.call_count == 3
+    assert sleep.call_count == 2
 
 
 def test_wait_gone_zero_timeout_does_not_use_device_default():
