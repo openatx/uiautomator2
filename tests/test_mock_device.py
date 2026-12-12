@@ -13,14 +13,12 @@ from __future__ import absolute_import
 
 import base64
 import time
-import warnings
 
 import pytest
 from mockdevice import MAIN_ACTIVITY, MOCK_SERIAL, PACKAGE, SCREEN_SIZE, mock_device
 from PIL import Image
 
 import uiautomator2 as u2
-from uiautomator2._proto import HTTP_TIMEOUT
 from uiautomator2.exceptions import RPCUnknownError, UiObjectNotFoundError, XPathElementNotFoundError
 
 
@@ -219,34 +217,16 @@ def test_element_click_and_long_click(d, fake):
     assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
 
 
-def test_long_click_twice_sends_two_swipe_rpcs(d, fake):
-    """Transport-layer check: two long_click(use_swipe=True) send two swipe RPCs.
+def test_long_click_swipe_rejects_overlong_duration(d, fake):
+    """The swipe form must not silently truncate into a JSON-RPC timeout retry."""
+    with pytest.raises(ValueError, match="safe maximum"):
+        d.long_click(100, 200, duration=u2._LONG_CLICK_MAX_DURATION + 1, use_swipe=True)
+    assert fake.rpc_calls_of("swipe") == []
 
-    The mock endpoint does not deduplicate gestures, so this only verifies the
-    client transmitted two distinct swipe RPCs. The #810 behaviour (the second
-    long-click at the same point being merged/ignored on real hardware) is
-    covered by the real-device test in demo_tests/, not by this mock.
-    """
-    before = len(fake.rpc_calls_of("swipe"))
-    d(text="Settings").long_click(duration=0.4, use_swipe=True)
-    d(text="Settings").long_click(duration=0.4, use_swipe=True)
-    assert fake.rpc_calls_of("swipe")[before:] == [
-        [540.0, 360.0, 540.0, 360.0, 80],
-        [540.0, 360.0, 540.0, 360.0, 80],
+    d.long_click(100, 200, duration=u2._LONG_CLICK_MAX_DURATION, use_swipe=True)
+    assert fake.last_rpc("swipe") == [
+        100, 200, 100, 200, int(u2._LONG_CLICK_MAX_DURATION / 0.005)
     ]
-
-
-def test_long_click_swipe_warns_and_caps_large_duration(d, fake):
-    """Long durations warn near HTTP_TIMEOUT and are capped instead of running on."""
-    with pytest.warns(UserWarning, match="timeout"):
-        d.long_click(100, 200, duration=HTTP_TIMEOUT + 1, use_swipe=True)
-    assert fake.last_rpc("swipe") == [100, 200, 100, 200, int(HTTP_TIMEOUT / 0.005)]
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        d.long_click(100, 200, duration=3, use_swipe=True)
-    assert not [w for w in caught if "timeout" in str(w.message)]
-    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 600]
 
 
 def test_click_exists(d, fake):

@@ -154,11 +154,11 @@ class HTMLReport(object):
             self._record_screenshot((x, y))  # write image and record.json
             return obj.click.oldfunc(obj, x, y)
 
-        def _mock_long_click(obj, x, y, duration=None, display_id=0, use_swipe=False):
+        def _mock_long_click(obj, x, y, *args, **kwargs):
+            display_id = kwargs.get("display_id", args[1] if len(args) > 1 else 0)
             x, y = obj.pos_rel2abs(x, y, display_id)
             self._record_screenshot((x, y))  # write image and record.json
-            return obj.long_click.oldfunc(obj, x, y, duration, display_id=display_id,
-                                          use_swipe=use_swipe)
+            return obj.long_click.oldfunc(obj, x, y, *args, **kwargs)
 
         self._patch_class_func(uiautomator2.Session, 'click', _mock_click)
         self._patch_class_func(uiautomator2.Session, 'long_click',

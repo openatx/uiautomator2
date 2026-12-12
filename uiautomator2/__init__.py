@@ -37,6 +37,10 @@ WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
+# A swipe-form long_click must not run up to the JSON-RPC deadline: leaving a
+# margin avoids a timeout that jsonrpc_call would treat as a server failure and
+# retry, injecting the same gesture twice.
+_LONG_CLICK_MAX_DURATION = HTTP_TIMEOUT - 10
 
 logger = logging.getLogger(__name__)
 
@@ -342,12 +346,12 @@ class _Device(_BaseClient):
         soon as they receive an ACTION_MOVE event, so on those devices it can
         silently turn a long press into a short press.
 
-        With ``use_swipe=True`` the duration is approximated as ``steps * 5ms``
-        and the step count is capped at ``HTTP_TIMEOUT / 0.005`` so that a
-        single gesture cannot exceed the JSON-RPC timeout
-        (``HTTP_TIMEOUT = 300`` seconds); durations beyond the cap are
-        truncated to it. A ``UserWarning`` is emitted once the requested
-        duration exceeds half of ``HTTP_TIMEOUT``.
+        With ``use_swipe=True`` the duration is approximated as ``steps * 5ms``.
+        A gesture must finish before the JSON-RPC timeout, so durations above
+        ``HTTP_TIMEOUT - 10`` seconds raise ``ValueError`` instead of being
+        silently truncated; the 10 second margin covers connection and
+        response overhead so the swipe cannot time out and be retried as a
+        duplicate gesture.
 
         Args:
             duration (float): seconds of pressed (approximate when use_swipe=True)
@@ -358,16 +362,13 @@ class _Device(_BaseClient):
         x, y = self.pos_rel2abs(x, y, display_id)
         with self._operation_delay("click"):
             if use_swipe:
-                steps = max(2, int(duration * 200))
-                max_steps = int(HTTP_TIMEOUT / 0.005)
-                if duration > HTTP_TIMEOUT / 2:
-                    warnings.warn(
-                        f"long_click duration={duration}s may approach the JSON-RPC "
-                        f"timeout of {HTTP_TIMEOUT}s; steps are capped at {max_steps} "
-                        f"(~{HTTP_TIMEOUT}s).",
-                        UserWarning,
+                if duration > _LONG_CLICK_MAX_DURATION:
+                    raise ValueError(
+                        f"long_click duration={duration}s exceeds the safe maximum of "
+                        f"{_LONG_CLICK_MAX_DURATION}s (HTTP_TIMEOUT={HTTP_TIMEOUT}s "
+                        f"minus a 10s margin for connection and response overhead)"
                     )
-                steps = min(steps, max_steps)
+                steps = max(2, int(duration * 200))
                 if display_id == 0:
                     self.jsonrpc.swipe(x, y, x, y, steps)
                 else:

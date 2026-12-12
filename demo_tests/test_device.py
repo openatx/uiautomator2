@@ -1,6 +1,7 @@
 # coding: utf-8
 # author: codeskyblue
 
+import os
 import random
 from pathlib import Path
 
@@ -44,22 +45,35 @@ def test_click(app: u2.Device):
     app.double_click(1, 1)
 
 
-def test_repeated_long_click_at_same_point(app: u2.Device):
-    """Real-device coverage for #810: two consecutive long-clicks on one point.
+@pytest.mark.skipif(
+    not os.environ.get("U2_810_LONG_CLICK_TARGET"),
+    reason="manual #810 reproduction: set U2_810_LONG_CLICK_TARGET to a "
+           "long-clickable control whose state changes on a physical device",
+)
+def test_manual_repeated_long_click_same_point(app: u2.Device):
+    """MANUAL reproduction script for #810, not automated test coverage.
 
-    Uses the opt-in zero-length-swipe path (``use_swipe=True``) needed on the
-    affected models (OPPO / vivo / Xiaomi) for the second gesture to register.
-    This runs only on physical hardware via ``make test``; the in-process mock
-    cannot reproduce the device-side gesture merging behind #810.
+    The in-process mock cannot merge gestures, so this needs a physical device
+    (OPPO / vivo / Xiaomi) and a control whose long-press produces observable
+    state (a context menu, selection, counter, ...). Set
+    U2_810_LONG_CLICK_TARGET to that control's text and U2_810_LONG_CLICK_RESULT
+    to the text shown after a long-press. Run once with U2_810_LONG_CLICK_SWIPE=0
+    (default click RPC) and once with =1 (opt-in zero-length swipe): the second
+    long-click must produce RESULT in both runs. If it does only with =1, #810
+    is reproduced and the opt-in flag is the workaround.
     """
-    target = app(text="Addition")
+    target_text = os.environ["U2_810_LONG_CLICK_TARGET"]
+    result_text = os.environ.get("U2_810_LONG_CLICK_RESULT", target_text)
+    use_swipe = os.environ.get("U2_810_LONG_CLICK_SWIPE", "0") == "1"
+
+    target = app(text=target_text)
     assert target.wait(timeout=10)
     x, y = target.center()
 
     for _ in range(2):
-        app.long_click(x, y, duration=0.5, use_swipe=True)
+        app.long_click(x, y, duration=0.5, use_swipe=use_swipe)
 
-    assert app(text="Addition").exists(timeout=5)
+    assert app(text=result_text).exists(timeout=5)
 
 
 def test_swipe_drag(app: u2.Device):
