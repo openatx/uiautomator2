@@ -387,6 +387,14 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     d.long_click(x, y, 0.5) # long click 0.5s (default)
     ```
 
+    默认以带时长的 click 注入长按。少数机型会忽略同一位置的第二次长按，传入
+    `use_swipe=True` 可改用零距离 swipe，这些机型会把它当作一次新手势。该选项
+    默认关闭，因为部分实现收到移动事件就会取消长按，在这些实现上可能退化为短按：
+
+    ```python
+    d.long_click(x, y, use_swipe=True)  # #810 的可选规避方案
+    ```
+
 * Swipe
 
     ```python

@@ -1,6 +1,7 @@
 # coding: utf-8
 # author: codeskyblue
 
+import os
 import random
 from pathlib import Path
 
@@ -42,6 +43,42 @@ def test_click(app: u2.Device):
     app.long_click(1, 1)
     app.click(0.5, 0.5)
     app.double_click(1, 1)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("U2_810_LONG_CLICK_TARGET"),
+    reason="manual #810 reproduction: set U2_810_LONG_CLICK_TARGET to a "
+           "long-clickable control whose state changes on a physical device",
+)
+def test_manual_repeated_long_click_same_point(app: u2.Device):
+    """MANUAL reproduction script for #810, not automated test coverage.
+
+    The in-process mock cannot merge gestures, so this needs a physical device
+    (OPPO / vivo / Xiaomi) and a control whose long-press produces observable
+    state (a context menu, selection, counter, ...). Set
+    U2_810_LONG_CLICK_TARGET to that control's text and U2_810_LONG_CLICK_RESULT
+    to the text shown after a long-press. Run once with U2_810_LONG_CLICK_SWIPE=0
+    (default click RPC) and once with =1 (opt-in zero-length swipe): the second
+    long-click must produce RESULT in both runs. If it does only with =1, #810
+    is reproduced and the opt-in flag is the workaround.
+    """
+    target_text = os.environ["U2_810_LONG_CLICK_TARGET"]
+    result_text = os.environ.get("U2_810_LONG_CLICK_RESULT", target_text)
+    use_swipe = os.environ.get("U2_810_LONG_CLICK_SWIPE", "0") == "1"
+
+    target = app(text=target_text)
+    assert target.wait(timeout=10)
+    x, y = target.center()
+
+    for _ in range(2):
+        app.long_click(x, y, duration=0.5, use_swipe=use_swipe)
+
+    if result_text != target_text:
+        assert app(text=result_text).exists(timeout=5), (
+            f"Expected '{result_text}' not found after long_click; "
+            "set U2_810_LONG_CLICK_RESULT to the text shown after long-press, "
+            "or ensure long-click produces a visible state change"
+        )
 
 
 def test_swipe_drag(app: u2.Device):

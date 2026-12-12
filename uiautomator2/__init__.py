@@ -37,6 +37,10 @@ WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
+# A swipe-form long_click must not run up to the JSON-RPC deadline: leaving a
+# margin avoids a timeout that jsonrpc_call would treat as a server failure and
+# retry, injecting the same gesture twice.
+_LONG_CLICK_MAX_DURATION = HTTP_TIMEOUT - 10
 
 logger = logging.getLogger(__name__)
 
@@ -330,19 +334,49 @@ class _Device(_BaseClient):
         time.sleep(duration)
         self.click(x, y, display_id=display_id)  # use click last is for htmlreport
 
-    def long_click(self, x, y, duration: float = .5, display_id: int = 0):
+    def long_click(self, x, y, duration: float = .5, display_id: int = 0, use_swipe: bool = False):
         '''long click at arbitrary coordinates.
-        
+
+        By default the press is injected as a click with a duration, which is
+        the behaviour used by all devices and server versions. On a few
+        devices a second long-click at the same coordinates is ignored when it
+        is injected as a click; passing ``use_swipe=True`` sends a zero-length
+        swipe instead, which those devices treat as a new gesture. The swipe
+        form is opt-in because some implementations cancel a long-press as
+        soon as they receive an ACTION_MOVE event, so on those devices it can
+        silently turn a long press into a short press.
+
+        With ``use_swipe=True`` the duration is approximated as ``steps * 5ms``.
+        A gesture must finish before the JSON-RPC timeout, so durations above
+        ``HTTP_TIMEOUT - 10`` seconds raise ``ValueError`` instead of being
+        silently truncated; the 10 second margin covers connection and
+        response overhead so the swipe cannot time out and be retried as a
+        duplicate gesture.
+
         Args:
-            duration (float): seconds of pressed
+            duration (float): seconds of pressed (approximate when use_swipe=True)
+            display_id (int): target display ID
+            use_swipe (bool): send a zero-length swipe instead of a timed click
         '''
         _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y, display_id)
         with self._operation_delay("click"):
-            if display_id == 0:
-                self.jsonrpc.click(x, y, int(duration*1000))
+            if use_swipe:
+                if duration > _LONG_CLICK_MAX_DURATION:
+                    raise ValueError(
+                        f"long_click duration={duration}s exceeds the safe maximum of "
+                        f"{_LONG_CLICK_MAX_DURATION}s (HTTP_TIMEOUT={HTTP_TIMEOUT}s "
+                        f"minus a 10s margin for connection and response overhead)"
+                    )
+                steps = max(2, int(duration * 200))
+                if display_id == 0:
+                    self.jsonrpc.swipe(x, y, x, y, steps)
+                else:
+                    self.jsonrpc.swipe(x, y, x, y, steps, display_id)
+            elif display_id == 0:
+                self.jsonrpc.click(x, y, int(duration * 1000))
             else:
-                self.jsonrpc.click(x, y, int(duration*1000), display_id)
+                self.jsonrpc.click(x, y, int(duration * 1000), display_id)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None, steps: Optional[int] = None, display_id: int = 0):
         """
@@ -1271,10 +1305,10 @@ class DisplayProxy:
                                          display_id=target)
 
     def long_click(self, x, y, duration: float = .5,
-                   display_id: Optional[int] = None):
+                   display_id: Optional[int] = None, use_swipe: bool = False):
         target = self.display_id if display_id is None else display_id
         return self._device.long_click(x, y, duration,
-                                       display_id=target)
+                                       display_id=target, use_swipe=use_swipe)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None,
               steps: Optional[int] = None, display_id: Optional[int] = None):

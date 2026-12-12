@@ -300,18 +300,19 @@ class UiObject(object):
         except UiObjectNotFoundError:
             return False
 
-    def long_click(self, duration: float = 0.5, timeout=None):
+    def long_click(self, duration: float = 0.5, timeout=None, use_swipe: bool = False):
         """
         Args:
             duration (float): seconds of pressed
             timeout (float): seconds wait element show up
+            use_swipe (bool): send a zero-length swipe instead of a timed click
         """
 
         # if info['longClickable'] and not duration:
         #     return self.jsonrpc.longClick(self.selector)
         self.must_wait(timeout=timeout)
         x, y = self.center()
-        return self._session_call("long_click", x, y, duration)
+        return self._session_call("long_click", x, y, duration, use_swipe=use_swipe)
 
     def drag_to(self, *args, **kwargs):
         duration = kwargs.pop('duration', 0.5)

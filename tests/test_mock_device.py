@@ -213,6 +213,21 @@ def test_element_click_and_long_click(d, fake):
     d(text="Settings").long_click(duration=0.4)
     assert fake.last_rpc("click") == [540.0, 360.0, 400]
 
+    d(text="Settings").long_click(duration=0.4, use_swipe=True)
+    assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
+
+
+def test_long_click_swipe_rejects_overlong_duration(d, fake):
+    """The swipe form must not silently truncate into a JSON-RPC timeout retry."""
+    with pytest.raises(ValueError, match="safe maximum"):
+        d.long_click(100, 200, duration=u2._LONG_CLICK_MAX_DURATION + 1, use_swipe=True)
+    assert fake.rpc_calls_of("swipe") == []
+
+    d.long_click(100, 200, duration=u2._LONG_CLICK_MAX_DURATION, use_swipe=True)
+    assert fake.last_rpc("swipe") == [
+        100, 200, 100, 200, int(u2._LONG_CLICK_MAX_DURATION / 0.005)
+    ]
+
 
 def test_click_exists(d, fake):
     assert d(text="Settings").click_exists() is True
@@ -475,6 +490,9 @@ def test_coordinate_operations_default_display_compatibility(d, fake):
         d.long_click(100, 200, duration=0.4, **display_kwargs)
         assert fake.last_rpc("click") == [100, 200, 400]
 
+        d.long_click(100, 200, duration=0.4, use_swipe=True, **display_kwargs)
+        assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80]
+
         before_len = len(fake.rpc_calls)
         d.double_click(120, 240, duration=0.01, **display_kwargs)
         assert fake.rpc_calls[before_len:] == [
@@ -508,6 +526,9 @@ def test_coordinate_operations_secondary_display_propagation(d, fake):
 
     d.long_click(100, 200, duration=0.4, display_id=2)
     assert fake.last_rpc("click") == [100, 200, 400, 2]
+
+    d.long_click(100, 200, duration=0.4, display_id=2, use_swipe=True)
+    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80, 2]
 
     before_len = len(fake.rpc_calls)
     d.double_click(0.25, 0.25, duration=0.01, display_id=3)
@@ -639,6 +660,9 @@ def test_display_selector_actions_inject_on_target_display(d, fake):
 
     el.long_click(duration=0.4)
     assert fake.last_rpc("click") == [360, 150, 400, 5]
+
+    el.long_click(duration=0.4, use_swipe=True)
+    assert fake.last_rpc("swipe") == [360, 150, 360, 150, 80, 5]
 
     el.swipe("left", steps=5)
     assert fake.last_rpc("swipe") == [360, 150, 40, 150, 5, 5]
