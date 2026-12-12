@@ -170,6 +170,26 @@ def test_hierarchy_to_text_simplifies_xml():
     ])
 
 
+def test_hierarchy_to_text_skips_nodes_not_visible_to_user():
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<hierarchy>
+  <node class="android.widget.TextView" text="Title" bounds="[0,0][1080,200]" visible-to-user="true" />
+  <node class="android.widget.ScrollView" bounds="[0,200][1080,1920]" scrollable="true" visible-to-user="true">
+    <node class="android.widget.LinearLayout" text="Scrolled away" bounds="[0,100][1080,180]" clickable="true" visible-to-user="false">
+      <node class="android.widget.TextView" text="Inside" bounds="[0,100][540,180]" visible-to-user="false" />
+    </node>
+    <node class="android.widget.TextView" text="Shown" bounds="[0,300][1080,380]" visible-to-user="true" />
+  </node>
+</hierarchy>
+"""
+
+    assert hierarchy_to_text(xml) == "\n".join([
+        'android.widget.TextView "Title" [0,0,1080,200]',
+        'android.widget.ScrollView [0,200,1080,1920] scroll',
+        '  android.widget.TextView "Shown" [0,300,1080,380]',
+    ])
+
+
 def test_server_dump_hierarchy_returns_compact_text():
     device = Mock()
     device.dump_hierarchy.return_value = """<hierarchy>

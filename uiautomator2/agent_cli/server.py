@@ -31,7 +31,9 @@ def _bounds_area(bounds_str: str) -> int:
 
 
 def _is_invisible(node: ET.Element) -> bool:
-    if node.get("displayed") == "false":
+    # The u2 server writes visible-to-user. A node outside the viewport of a
+    # scrollable parent keeps its bounds on the screen, but is not visible.
+    if node.get("visible-to-user") == "false":
         return True
     bounds = node.get("bounds", "")
     return bool(bounds) and _bounds_area(bounds) == 0
