@@ -35,3 +35,23 @@ def test_init_without_serial(monkeypatch, init_args):
     cli.main()
     assert init_args[0].serial is None
     assert init_args[0].serial_optional is None
+
+
+def test_init_accepts_the_positional_serial(monkeypatch, init_args):
+    # `uiautomator2 init <serial>` is the older form and must keep working
+    monkeypatch.setattr(sys, "argv", ["uiautomator2", "init", "bff1234"])
+    cli.main()
+    assert init_args[0].serial is None
+    assert init_args[0].serial_optional == "bff1234"
+
+
+@pytest.mark.parametrize("argv", [
+    ["--serial", "bff1234", "init", "other"],
+    ["init", "--serial", "bff1234", "other"],
+])
+def test_init_prefers_the_serial_flag_over_the_positional_serial(monkeypatch, init_args, argv):
+    # the explicit flag wins when both forms are given
+    monkeypatch.setattr(sys, "argv", ["uiautomator2"] + argv)
+    cli.main()
+    assert init_args[0].serial == "bff1234"
+    assert init_args[0].serial_optional == "other"

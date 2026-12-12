@@ -34,6 +34,8 @@ def _valid_port(value: str) -> int:
 
 
 def cmd_init(args):
+    # --serial (given before or after init) wins over the older positional
+    # serial, which is only kept for the `uiautomator2 init <serial>` form
     serial = args.serial or args.serial_optional
     if serial:
         d = u2.connect(serial, port=args.port)
