@@ -44,6 +44,24 @@ def test_click(app: u2.Device):
     app.double_click(1, 1)
 
 
+def test_repeated_long_click_at_same_point(app: u2.Device):
+    """Real-device coverage for #810: two consecutive long-clicks on one point.
+
+    Uses the opt-in zero-length-swipe path (``use_swipe=True``) needed on the
+    affected models (OPPO / vivo / Xiaomi) for the second gesture to register.
+    This runs only on physical hardware via ``make test``; the in-process mock
+    cannot reproduce the device-side gesture merging behind #810.
+    """
+    target = app(text="Addition")
+    assert target.wait(timeout=10)
+    x, y = target.center()
+
+    for _ in range(2):
+        app.long_click(x, y, duration=0.5, use_swipe=True)
+
+    assert app(text="Addition").exists(timeout=5)
+
+
 def test_swipe_drag(app: u2.Device):
     app.swipe(1, 1, 2, 2, steps=20)
     app.swipe(1, 1, 2, 2, duration=.1)

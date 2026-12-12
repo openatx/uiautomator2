@@ -13,12 +13,14 @@ from __future__ import absolute_import
 
 import base64
 import time
+import warnings
 
 import pytest
 from mockdevice import MAIN_ACTIVITY, MOCK_SERIAL, PACKAGE, SCREEN_SIZE, mock_device
 from PIL import Image
 
 import uiautomator2 as u2
+from uiautomator2._proto import HTTP_TIMEOUT
 from uiautomator2.exceptions import RPCUnknownError, UiObjectNotFoundError, XPathElementNotFoundError
 
 
@@ -211,24 +213,40 @@ def test_element_click_and_long_click(d, fake):
     assert fake.last_rpc("click") == [540.0, 360.0]
 
     d(text="Settings").long_click(duration=0.4)
+    assert fake.last_rpc("click") == [540.0, 360.0, 400]
+
+    d(text="Settings").long_click(duration=0.4, use_swipe=True)
     assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
 
 
 def test_long_click_twice_sends_two_swipe_rpcs(d, fake):
-    """Assert that two long_click calls send two swipe RPCs.
+    """Transport-layer check: two long_click(use_swipe=True) send two swipe RPCs.
 
-    Note: the mock endpoint does not deduplicate gestures, so this only
-    verifies the client sent two RPCs. The actual #810 behavior (second
-    long-click at same point being merged/ignored on real hardware) must
-    be verified on a physical device (OPPO / vivo / Xiaomi).
+    The mock endpoint does not deduplicate gestures, so this only verifies the
+    client transmitted two distinct swipe RPCs. The #810 behaviour (the second
+    long-click at the same point being merged/ignored on real hardware) is
+    covered by the real-device test in demo_tests/, not by this mock.
     """
     before = len(fake.rpc_calls_of("swipe"))
-    d(text="Settings").long_click(duration=0.4)
-    d(text="Settings").long_click(duration=0.4)
+    d(text="Settings").long_click(duration=0.4, use_swipe=True)
+    d(text="Settings").long_click(duration=0.4, use_swipe=True)
     assert fake.rpc_calls_of("swipe")[before:] == [
         [540.0, 360.0, 540.0, 360.0, 80],
         [540.0, 360.0, 540.0, 360.0, 80],
     ]
+
+
+def test_long_click_swipe_warns_and_caps_large_duration(d, fake):
+    """Long durations warn near HTTP_TIMEOUT and are capped instead of running on."""
+    with pytest.warns(UserWarning, match="timeout"):
+        d.long_click(100, 200, duration=HTTP_TIMEOUT + 1, use_swipe=True)
+    assert fake.last_rpc("swipe") == [100, 200, 100, 200, int(HTTP_TIMEOUT / 0.005)]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        d.long_click(100, 200, duration=3, use_swipe=True)
+    assert not [w for w in caught if "timeout" in str(w.message)]
+    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 600]
 
 
 def test_click_exists(d, fake):
@@ -490,6 +508,9 @@ def test_coordinate_operations_default_display_compatibility(d, fake):
         assert fake.last_rpc("click") == [540, 960]
 
         d.long_click(100, 200, duration=0.4, **display_kwargs)
+        assert fake.last_rpc("click") == [100, 200, 400]
+
+        d.long_click(100, 200, duration=0.4, use_swipe=True, **display_kwargs)
         assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80]
 
         before_len = len(fake.rpc_calls)
@@ -524,6 +545,9 @@ def test_coordinate_operations_secondary_display_propagation(d, fake):
     assert fake.last_rpc("click") == [360, 640, 100, 2]
 
     d.long_click(100, 200, duration=0.4, display_id=2)
+    assert fake.last_rpc("click") == [100, 200, 400, 2]
+
+    d.long_click(100, 200, duration=0.4, display_id=2, use_swipe=True)
     assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80, 2]
 
     before_len = len(fake.rpc_calls)
@@ -655,6 +679,9 @@ def test_display_selector_actions_inject_on_target_display(d, fake):
     assert fake.last_rpc("click") == [360, 150, 100, 5]
 
     el.long_click(duration=0.4)
+    assert fake.last_rpc("click") == [360, 150, 400, 5]
+
+    el.long_click(duration=0.4, use_swipe=True)
     assert fake.last_rpc("swipe") == [360, 150, 360, 150, 80, 5]
 
     el.swipe("left", steps=5)

@@ -393,6 +393,16 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     d.long_click(x, y, 0.5) # long click 0.5s (default)
     ```
 
+    By default the press is sent as a click with a duration. On a few devices a
+    second long-click at the same point is ignored; pass `use_swipe=True` to
+    send a zero-length swipe instead, which those devices treat as a new
+    gesture. This is opt-in because some implementations cancel a long-press
+    on any move event, so it can degrade to a short press on those devices:
+
+    ```python
+    d.long_click(x, y, use_swipe=True)  # opt-in workaround for #810
+    ```
+
 * Swipe
 
     ```python

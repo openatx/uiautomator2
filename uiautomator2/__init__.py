@@ -330,42 +330,52 @@ class _Device(_BaseClient):
         time.sleep(duration)
         self.click(x, y, display_id=display_id)  # use click last is for htmlreport
 
-    def long_click(self, x, y, duration: float = .5, display_id: int = 0):
+    def long_click(self, x, y, duration: float = .5, display_id: int = 0, use_swipe: bool = False):
         '''long click at arbitrary coordinates.
 
-        The press is sent as a zero-length swipe instead of a click with a
-        duration. Some devices ignore a second long click at the same point
-        when it is injected as a single click, while a swipe gesture is always
-        treated as a new gesture.
+        By default the press is injected as a click with a duration, which is
+        the behaviour used by all devices and server versions. On a few
+        devices a second long-click at the same coordinates is ignored when it
+        is injected as a click; passing ``use_swipe=True`` sends a zero-length
+        swipe instead, which those devices treat as a new gesture. The swipe
+        form is opt-in because some implementations cancel a long-press as
+        soon as they receive an ACTION_MOVE event, so on those devices it can
+        silently turn a long press into a short press.
 
-        Note: duration is approximated as ``steps * 5ms`` (e.g. ``duration=1.0``
-        yields ~1s). Very large durations may approach the JSON-RPC timeout
-        (``HTTP_TIMEOUT = 300`` seconds). For very large durations a warning
-        is raised, consistent with ``swipe()`` handling of ``duration``/``steps``.
-
-        Some device implementations cancel long-press when any ACTION_MOVE
-        is received; zero-length swipes avoid this for native views but may
-        not work for custom gesture handlers. See :ref:`long-click-tradeoff`
-        for discussion.
+        With ``use_swipe=True`` the duration is approximated as ``steps * 5ms``
+        and the step count is capped at ``HTTP_TIMEOUT / 0.005`` so that a
+        single gesture cannot exceed the JSON-RPC timeout
+        (``HTTP_TIMEOUT = 300`` seconds); durations beyond the cap are
+        truncated to it. A ``UserWarning`` is emitted once the requested
+        duration exceeds half of ``HTTP_TIMEOUT``.
 
         Args:
-            duration (float): seconds of pressed (approximate)
+            duration (float): seconds of pressed (approximate when use_swipe=True)
+            display_id (int): target display ID
+            use_swipe (bool): send a zero-length swipe instead of a timed click
         '''
         _validate_display_id(display_id)
         x, y = self.pos_rel2abs(x, y, display_id)
-        steps = max(2, int(duration * 200))
-        if duration > 9:
-            warnings.warn(
-                f"long_click duration={duration}s approximated as {steps} steps "
-                f"({steps * 5}ms). This may approach the JSON-RPC timeout of "
-                f"{HTTP_TIMEOUT}s.",
-                UserWarning,
-            )
         with self._operation_delay("click"):
-            if display_id == 0:
-                self.jsonrpc.swipe(x, y, x, y, steps)
+            if use_swipe:
+                steps = max(2, int(duration * 200))
+                max_steps = int(HTTP_TIMEOUT / 0.005)
+                if duration > HTTP_TIMEOUT / 2:
+                    warnings.warn(
+                        f"long_click duration={duration}s may approach the JSON-RPC "
+                        f"timeout of {HTTP_TIMEOUT}s; steps are capped at {max_steps} "
+                        f"(~{HTTP_TIMEOUT}s).",
+                        UserWarning,
+                    )
+                steps = min(steps, max_steps)
+                if display_id == 0:
+                    self.jsonrpc.swipe(x, y, x, y, steps)
+                else:
+                    self.jsonrpc.swipe(x, y, x, y, steps, display_id)
+            elif display_id == 0:
+                self.jsonrpc.click(x, y, int(duration * 1000))
             else:
-                self.jsonrpc.swipe(x, y, x, y, steps, display_id)
+                self.jsonrpc.click(x, y, int(duration * 1000), display_id)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None, steps: Optional[int] = None, display_id: int = 0):
         """
@@ -1294,10 +1304,10 @@ class DisplayProxy:
                                          display_id=target)
 
     def long_click(self, x, y, duration: float = .5,
-                   display_id: Optional[int] = None):
+                   display_id: Optional[int] = None, use_swipe: bool = False):
         target = self.display_id if display_id is None else display_id
         return self._device.long_click(x, y, duration,
-                                       display_id=target)
+                                       display_id=target, use_swipe=use_swipe)
 
     def swipe(self, fx, fy, tx, ty, duration: Optional[float] = None,
               steps: Optional[int] = None, display_id: Optional[int] = None):
