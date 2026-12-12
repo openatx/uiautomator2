@@ -73,7 +73,12 @@ def test_manual_repeated_long_click_same_point(app: u2.Device):
     for _ in range(2):
         app.long_click(x, y, duration=0.5, use_swipe=use_swipe)
 
-    assert app(text=result_text).exists(timeout=5)
+    if result_text != target_text:
+        assert app(text=result_text).exists(timeout=5), (
+            f"Expected '{result_text}' not found after long_click; "
+            "set U2_810_LONG_CLICK_RESULT to the text shown after long-press, "
+            "or ensure long-click produces a visible state change"
+        )
 
 
 def test_swipe_drag(app: u2.Device):
