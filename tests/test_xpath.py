@@ -232,6 +232,14 @@ def test_xpath_element():
     el.swipe("up")
     assert mock.swipe.called
 
+    with pytest.raises(ValueError, match=r"^Unknown direction: 'bottom'$"):
+        el.swipe("bottom")
+
+
+def test_scroll_to_unknown_direction():
+    with pytest.raises(ValueError, match=r"^Invalid direction: 'bottom'$"):
+        x.scroll_to("n1", direction="bottom")
+
 
 def test_strict_xpath_endswith_matches_content_desc():
     # "%foo" means ends-with on @text or @content-desc. The @content-desc side
