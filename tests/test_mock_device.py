@@ -12,6 +12,7 @@ value it got back.
 from __future__ import absolute_import
 
 import base64
+import logging
 import time
 
 import pytest
@@ -389,6 +390,30 @@ def test_app_auto_grant_permissions(d, fake):
     grants = [call[3] for call in fake.shell_calls if call[:3] == ["pm", "grant", PACKAGE]]
     # the whole permission name, also when it does not start with "android."
     assert grants == ["android.permission.CAMERA", "com.android.voicemail.permission.ADD_VOICEMAIL"]
+
+
+def test_app_auto_grant_permissions_warns_when_pm_rejects(d, fake, monkeypatch, caplog):
+    from uiautomator2.abstract import ShellResponse
+
+    rejected = "com.android.voicemail.permission.ADD_VOICEMAIL"
+    shell = d.shell
+
+    def shell_with_rejected_grant(cmdargs, *args, **kwargs):
+        ret = shell(cmdargs, *args, **kwargs)
+        if cmdargs == ["pm", "grant", PACKAGE, rejected]:
+            return ShellResponse("", 255)
+        return ret
+
+    monkeypatch.setattr(d, "shell", shell_with_rejected_grant)
+    with caplog.at_level(logging.INFO, logger="uiautomator2"):
+        d.app_auto_grant_permissions(PACKAGE)
+
+    # a rejected grant is not logged as granted, and the next permission is still tried
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert "fail to auto grant permission %s (exit code 255, output: '')" % rejected in warnings
+    assert "auto grant permission android.permission.CAMERA" in infos
+    assert "auto grant permission %s" % rejected not in infos
 
 
 def test_session(d):

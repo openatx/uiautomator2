@@ -1046,7 +1046,13 @@ class _AppMixIn(AbstractShell):
         # com.android.voicemail.permission.ADD_VOICEMAIL, do not start with "android."
         permissions = re.findall(r'^\s*(\S+\.permission\.\w+): granted=false', dumpsys_package_output, re.M)
         for permission in permissions:
-            self.shell(['pm', 'grant', package_name, permission])
+            ret = self.shell(['pm', 'grant', package_name, permission])
+            # pm rejects names that are not runtime permissions declared by the app, so only
+            # report a grant that actually succeeded.
+            if ret.exit_code != 0:
+                logger.warning(f'fail to auto grant permission {permission} '
+                               f'(exit code {ret.exit_code}, output: {ret.output.strip()!r})')
+                continue
             logger.info(f'auto grant permission {permission}')
 
 
