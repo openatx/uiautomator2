@@ -237,7 +237,7 @@ def swipe_in_bounds(d: "uiautomator2.Device",
     elif direction == Direction.DOWN:
         _swipe(up, bottom)
     else:
-        raise ValueError("Unknown direction:", direction)
+        raise ValueError(f"Unknown direction: {direction!r}")
 
 
 def thread_safe_wrapper(fn: typing.Callable):

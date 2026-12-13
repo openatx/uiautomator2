@@ -284,7 +284,7 @@ class XPathEntry(object):
         elif direction == Direction.HORIZ_BACKWARD:
             direction = Direction.RIGHT
         else:
-            raise ValueError("Invalid direction", direction)
+            raise ValueError(f"Invalid direction: {direction!r}")
 
         # FIXME(ssx): 还差一个检测是否到底的功能
         assert max_swipes > 0
