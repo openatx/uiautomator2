@@ -534,7 +534,15 @@ class InteractionController {
             }
             return true;
         }
-        return sendText(text);
+        for (KeyEvent event2 : events) {
+            KeyEvent event = KeyEvent.changeTimeRepeat(event2,
+                    SystemClock.uptimeMillis(), 0);
+            if (!injectEventSync(event)) {
+                return false;
+            }
+            SystemClock.sleep(Configurator.getInstance().getKeyInjectionDelay());
+        }
+        return true;
     }
 
     /** Converts text into key events; separated for unit tests. */

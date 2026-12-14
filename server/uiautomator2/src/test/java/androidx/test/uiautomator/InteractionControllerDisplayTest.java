@@ -182,6 +182,32 @@ public class InteractionControllerDisplayTest {
     }
 
     @Test
+    public void sendTextOnDefaultDisplayKeepsNonTargetedInjection() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendText("a", 0, -1));
+        assertEquals(Arrays.asList("inject", "inject"), controller.trace);
+    }
+
+    @Test
+    public void sendTextReturnsFalseWhenTheTextNeedsAnIme() {
+        InteractionController controller = new InteractionController(null) {
+            @Override
+            KeyEvent[] obtainTextEvents(String text) {
+                return null;
+            }
+
+            @Override
+            boolean injectEventSync(InputEvent event) {
+                throw new AssertionError("nothing should be injected");
+            }
+        };
+
+        assertFalse(controller.sendText("你好", 5, 10123));
+        assertFalse(controller.sendText("你好", 0, -1));
+    }
+
+    @Test
     public void sendTextOnSecondaryDisplayNeedsATargetUid() {
         KeyTraceController controller = new KeyTraceController();
 
