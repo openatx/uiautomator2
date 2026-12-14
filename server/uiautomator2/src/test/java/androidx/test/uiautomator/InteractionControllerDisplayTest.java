@@ -146,17 +146,27 @@ public class InteractionControllerDisplayTest {
     }
 
     @Test
-    public void targetedKeyInjectionFallsBackToDisplayIdInjection() {
+    public void targetedKeyInjectionIsDroppedWhenRejected() {
         KeyTraceController controller = new KeyTraceController();
         controller.targetedSucceeds = false;
 
-        assertTrue(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
-        assertEquals(Arrays.asList("display:5", "targeted:10123", "inject",
-                "display:5", "targeted:10123", "inject"), controller.trace);
+        // Retrying without the uid would follow the global input focus and can
+        // reach the main display's IME, so the key is reported as not sent.
+        assertFalse(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
     }
 
     @Test
-    public void unknownTargetUidSkipsTheTargetedPath() {
+    public void targetedLongPressIsDroppedWhenRejected() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        assertFalse(controller.sendLongKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void unknownTargetUidKeepsLegacyInjection() {
         KeyTraceController controller = new KeyTraceController();
 
         assertTrue(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, -1));

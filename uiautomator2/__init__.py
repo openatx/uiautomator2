@@ -474,7 +474,9 @@ class _Device(_BaseClient):
         Args:
             display_id (int): inject the key event into this display (Android 11+).
                 On Android 13+ the server targets the app focused on that
-                display, so the key cannot reach the main display's IME.
+                display; when the target is rejected or its uid cannot be
+                resolved this returns False instead of retrying an untargeted
+                injection that could reach the main display's IME.
         """
         _validate_display_id(display_id)
         with self._operation_delay("press"):
@@ -505,7 +507,8 @@ class _Device(_BaseClient):
                 # ``input -d keyevent --longpress`` follows the global input
                 # focus, so a virtual display's key can reach the main screen's
                 # IME. The server injects the down/up pair on the display
-                # instead; keep the shell path as the last resort.
+                # instead; a false result (unknown key name, rejected target or
+                # an older u2.apk) keeps the shell path as the last resort.
                 try:
                     if isinstance(key, int):
                         if self.jsonrpc.longPressKeyCode(key, display_id):
@@ -680,8 +683,10 @@ class _Device(_BaseClient):
         """
         _validate_display_id(display_id)
         if display_id:
-            # The server targets the key at the display's top task; a key name
-            # it does not know (or an older u2.apk) keeps the shell command.
+            # The server targets the key at the display's top task. Any false
+            # result (unknown key name, rejected target or an older u2.apk)
+            # keeps the shell command as the last resort, which follows the
+            # global input focus.
             try:
                 if isinstance(v, int):
                     if self.jsonrpc.pressKeyCode(v, 0, display_id):
@@ -702,14 +707,20 @@ class _Device(_BaseClient):
         display. Only characters representable by the virtual keyboard
         (ASCII/Latin, no Chinese) can be sent.
 
+        A secondary display needs Android 13 (API 33) or newer: the key events
+        can only be directed when the uid of that display's focused app is
+        known. The installed u2.apk must provide the ``sendText`` RPC, otherwise
+        this raises ``RPCUnknownError``.
+
         Args:
             text: text to type
             display_id (int): target display
 
         Returns:
-            True when every character was injected. False means nothing was
-            sent, e.g. the display's focused app uid is unknown or the text
-            needs an IME; fall back to ``send_keys``/``set_text`` then.
+            True when every character was injected. False means the text
+            cannot be represented, or the target was unavailable before the
+            first character. A rejection partway through can have typed a
+            prefix already; clear the field before retrying the whole text.
         """
         _validate_display_id(display_id)
         return self._display_rpc("sendText", text, display_id)

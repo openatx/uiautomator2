@@ -669,7 +669,11 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (keyCode < 0) {
             return false;
         }
-        return device.pressKeyCode(keyCode, 0, displayId, getDisplayTargetUid(displayId));
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCode(keyCode, 0, displayId, targetUid);
     }
 
     /**
@@ -686,7 +690,11 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (keyCode < 0) {
             return false;
         }
-        return device.pressKeyCodeLong(keyCode, 0, displayId, getDisplayTargetUid(displayId));
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCodeLong(keyCode, 0, displayId, targetUid);
     }
 
     /**
@@ -694,7 +702,9 @@ public class AutomatorServiceImpl implements AutomatorService {
      * display does not request the main display's keyboard.
      *
      * Only characters representable by the virtual keyboard (ASCII/Latin) can
-     * be sent; false means nothing was injected.
+     * be sent. On a secondary display this needs Android 13+ and a resolvable
+     * focused app uid; false means the text could not be delivered, but a
+     * rejection partway through may have typed a prefix already.
      */
     @Override
     public boolean sendText(String text, int displayId) {
@@ -760,6 +770,26 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
+     * Uid for a directed key on {@code displayId}, or null when the key must
+     * not be injected.
+     *
+     * Android 13+ can only keep a secondary display's key away from the main
+     * display when the focused app uid is known. Returning null makes the RPC
+     * answer false instead of injecting an untargeted event that could reach
+     * the main display's IME. Older systems have no targeted path, so they keep
+     * the display-id injection.
+     */
+    private Integer getKeyTargetUid(int displayId) {
+        int targetUid = getDisplayTargetUid(displayId);
+        if (targetUid < 0
+                && DisplayWindowTarget.needsTargetUid(displayId, Build.VERSION.SDK_INT)) {
+            Ln.d("No focused app uid on display " + displayId + "; key not injected");
+            return null;
+        }
+        return targetUid;
+    }
+
+    /**
      * Uid of the app whose window is focused on {@code displayId}, or -1.
      *
      * Android 13's targeted injectInputEvent needs it: an event is only
@@ -778,30 +808,33 @@ public class AutomatorServiceImpl implements AutomatorService {
             if (windows == null) {
                 return -1;
             }
-            AccessibilityWindowInfo target = null;
-            for (AccessibilityWindowInfo window : windows) {
-                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                    continue;
-                }
-                if (window.isFocused()) {
-                    target = window;
-                    break;
-                }
-                if (target == null
-                        && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    target = window;
-                }
+            List<DisplayWindowTarget.Window> candidates = new ArrayList<>(windows.size());
+            for (int index = 0; index < windows.size(); index++) {
+                AccessibilityWindowInfo window = windows.get(index);
+                candidates.add(new DisplayWindowTarget.Window(
+                        index, window.getType(), window.isFocused()));
             }
+            DisplayWindowTarget.Window target = DisplayWindowTarget.select(candidates);
             if (target == null) {
                 return -1;
             }
-            AccessibilityNodeInfo root = target.getRoot();
-            if (root == null || root.getPackageName() == null) {
+            AccessibilityNodeInfo root = windows.get(target.index).getRoot();
+            if (root == null) {
                 return -1;
             }
-            String packageName = root.getPackageName().toString();
-            return mInstrumentation.getContext().getPackageManager()
-                    .getApplicationInfo(packageName, 0).uid;
+            try {
+                if (root.getPackageName() == null) {
+                    return -1;
+                }
+                String packageName = root.getPackageName().toString();
+                return mInstrumentation.getContext().getPackageManager()
+                        .getApplicationInfo(packageName, 0).uid;
+            } finally {
+                // recycle() is deprecated and a no-op from API 33 on.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    root.recycle();
+                }
+            }
         } catch (Throwable t) {
             Ln.d("Cannot resolve the focused uid of display " + displayId + ": "
                     + t.getClass().getSimpleName());
@@ -834,14 +867,20 @@ public class AutomatorServiceImpl implements AutomatorService {
 
     @Override
     public boolean pressKeyCode(int keyCode, int metaState, int displayId) {
-        return device.pressKeyCode(keyCode, metaState, displayId,
-                getDisplayTargetUid(displayId));
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCode(keyCode, metaState, displayId, targetUid);
     }
 
     @Override
     public boolean longPressKeyCode(int keyCode, int displayId) {
-        return device.pressKeyCodeLong(keyCode, 0, displayId,
-                getDisplayTargetUid(displayId));
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCodeLong(keyCode, 0, displayId, targetUid);
     }
 
     /**

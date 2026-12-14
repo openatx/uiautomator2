@@ -443,7 +443,8 @@ public interface AutomatorService {
      *
      * @param text      text to type
      * @param displayId target display ID
-     * @return true if every character was injected, else return false
+     * @return true if every character was injected; false when the text cannot
+     *         be represented or targeting failed (a prefix may already be typed)
      */
     boolean sendText(String text, int displayId);
 

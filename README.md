@@ -569,11 +569,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     ```
 
     On Android 13 (API 33) and newer the server resolves the uid of the app
-    focused on the display and passes it to the platform's targeted injection:
-    an event whose target app is not focused is dropped instead of following
-    the main display's input focus. `press`, `keyevent` and `long_press` all use
-    this path; on older systems they fall back to tagging the event with the
-    display id, and `keyevent`/`long_press` keep `input -d` as the last resort.
+    focused on the display and passes it to the platform's targeted injection.
+    An event whose target app is not focused is dropped: `press()` returns
+    `False` and does not retry an untargeted injection. A secondary display
+    whose focused uid cannot be resolved also reports the key as not sent; on
+    older systems the server keeps tagging the event with the display id.
+    `keyevent`/`long_press` always keep `input -d` as the last resort, which
+    follows the global input focus.
 
     A virtual display cannot host the system IME: focusing an `EditText` there
     (which `set_text` and `send_keys` do implicitly) asks the platform to show
@@ -581,7 +583,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     open, an untargeted key such as `back` may reach the IME instead of the
     virtual display. `send_text` avoids this by typing with key events: it does
     not focus the field or start an IME session, but only ASCII/Latin text can
-    be sent, and it returns `False` when nothing was delivered.
+    be sent. Targeted text on a secondary display needs Android 13+ and a u2.apk
+    with the `sendText` RPC (an older apk raises `RPCUnknownError`); `False` can
+    also mean a prefix was typed, so clear the field before retrying.
 
     `send_keys` on a secondary display writes to its focused editable node and
     falls back to the first `EditText` on that screen; it does not depend on

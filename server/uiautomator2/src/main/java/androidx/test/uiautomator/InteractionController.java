@@ -499,10 +499,10 @@ class InteractionController {
      *
      * A secondary display needs a known target uid: without it the injected
      * keys follow the global input focus and would reach the main display's
-     * IME. When that happens nothing is injected and false is returned, so a
-     * caller can fall back to ACTION_SET_TEXT rather than typing into the
-     * wrong window. A partially typed prefix is never replayed on another
-     * route.
+     * IME, so nothing is injected and false is returned. If the target is
+     * rejected partway through, the typed prefix stays and the remaining
+     * characters are not replayed on another route; callers should clear the
+     * field before retrying the whole text.
      *
      * @param displayId target display
      * @param targetUid uid of the app that owns the display's focused window,
@@ -641,10 +641,6 @@ class InteractionController {
         return true;
     }
 
-    private boolean injectKeyEvent(InputEvent event, int displayId) {
-        return injectKeyEvent(event, displayId, -1);
-    }
-
     private boolean injectKeyEvent(InputEvent event, int displayId, int targetUid) {
         if (displayId == Display.DEFAULT_DISPLAY) {
             return injectEventSync(event);
@@ -658,13 +654,16 @@ class InteractionController {
                 Log.d(TAG, "Injected key on display " + displayId + " for uid " + targetUid);
                 return true;
             }
-            // The targeted overload needs Android 13 and a focused target uid.
-            // Keep the old behaviour instead of dropping the key entirely.
-            Log.d(TAG, "Targeted key injection was rejected on display " + displayId
-                    + "; falling back to the display id path");
-        } else {
-            Log.d(TAG, "Injected key on display " + displayId + " without a target uid");
+            // The uid is only known on Android 13+, so a failure here means the
+            // target window lost focus or the injection timed out. Retrying
+            // without the uid would follow the global input focus and can land
+            // on the main display's IME, which is exactly what targeting
+            // prevents: report "not delivered" and let the caller decide.
+            Log.w(TAG, "Targeted key injection was rejected on display " + displayId
+                    + " for uid " + targetUid + "; not retrying without a target");
+            return false;
         }
+        Log.d(TAG, "Injected key on display " + displayId + " without a target uid");
         return injectEventSync(event);
     }
 
