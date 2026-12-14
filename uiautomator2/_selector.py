@@ -303,7 +303,7 @@ class UiObject(object):
     def long_click(self, duration: float = 0.5, timeout=None, use_swipe: bool = False):
         """
         Args:
-            duration (float): seconds of pressed
+            duration (float): seconds of pressed (a lower bound when use_swipe=True)
             timeout (float): seconds wait element show up
             use_swipe (bool): send a zero-length swipe instead of a timed click
         """

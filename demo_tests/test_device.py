@@ -70,15 +70,27 @@ def test_manual_repeated_long_click_same_point(app: u2.Device):
     assert target.wait(timeout=10)
     x, y = target.center()
 
-    for _ in range(2):
+    def long_click_and_check():
         app.long_click(x, y, duration=0.5, use_swipe=use_swipe)
-
-    if result_text != target_text:
+        if result_text == target_text:
+            return
         assert app(text=result_text).exists(timeout=5), (
             f"Expected '{result_text}' not found after long_click; "
             "set U2_810_LONG_CLICK_RESULT to the text shown after long-press, "
             "or ensure long-click produces a visible state change"
         )
+
+    long_click_and_check()
+    if result_text != target_text:
+        # Dismiss whatever the first long-press opened. Without this the state
+        # from press #1 is still on screen, so a swallowed press #2 would look
+        # like a success and #810 could not be reproduced.
+        app.press("back")
+        assert app(text=result_text).wait_gone(timeout=5), (
+            f"'{result_text}' still visible after back; dismiss it manually or "
+            "pick a control whose long-press menu closes with back"
+        )
+    long_click_and_check()
 
 
 def test_swipe_drag(app: u2.Device):

@@ -214,7 +214,7 @@ def test_element_click_and_long_click(d, fake):
     assert fake.last_rpc("click") == [540.0, 360.0, 400]
 
     d(text="Settings").long_click(duration=0.4, use_swipe=True)
-    assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 80]
+    assert fake.last_rpc("swipe") == [540.0, 360.0, 540.0, 360.0, 120]
 
 
 def test_long_click_swipe_rejects_overlong_duration(d, fake):
@@ -224,9 +224,30 @@ def test_long_click_swipe_rejects_overlong_duration(d, fake):
     assert fake.rpc_calls_of("swipe") == []
 
     d.long_click(100, 200, duration=u2._LONG_CLICK_MAX_DURATION, use_swipe=True)
-    assert fake.last_rpc("swipe") == [
-        100, 200, 100, 200, int(u2._LONG_CLICK_MAX_DURATION / 0.005)
-    ]
+    steps = fake.last_rpc("swipe")[-1]
+    assert steps == round(
+        u2._LONG_CLICK_MAX_DURATION / u2._LONG_CLICK_SWIPE_STEP_SECONDS
+        * u2._LONG_CLICK_SWIPE_PRESS_RATIO
+    )
+    assert steps * u2._LONG_CLICK_SWIPE_STEP_SECONDS <= (
+        u2.HTTP_TIMEOUT - u2._LONG_CLICK_TIMEOUT_MARGIN
+    )
+
+
+def test_long_click_swipe_holds_past_long_press_threshold(d, fake):
+    """duration is a lower bound: keep the AndroidX 1.5x long-press margin."""
+    for duration in (0.2, 0.4, 0.5):
+        d.long_click(100, 200, duration=duration, use_swipe=True)
+        steps = fake.last_rpc("swipe")[-1]
+        pressed = steps * u2._LONG_CLICK_SWIPE_STEP_SECONDS
+        assert pressed == pytest.approx(
+            duration * u2._LONG_CLICK_SWIPE_PRESS_RATIO,
+            abs=u2._LONG_CLICK_SWIPE_STEP_SECONDS,
+        )
+
+    d.long_click(100, 200, use_swipe=True)  # default duration 0.5s
+    steps = fake.last_rpc("swipe")[-1]
+    assert steps * u2._LONG_CLICK_SWIPE_STEP_SECONDS > 0.5
 
 
 def test_click_exists(d, fake):
@@ -491,7 +512,7 @@ def test_coordinate_operations_default_display_compatibility(d, fake):
         assert fake.last_rpc("click") == [100, 200, 400]
 
         d.long_click(100, 200, duration=0.4, use_swipe=True, **display_kwargs)
-        assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80]
+        assert fake.last_rpc("swipe") == [100, 200, 100, 200, 120]
 
         before_len = len(fake.rpc_calls)
         d.double_click(120, 240, duration=0.01, **display_kwargs)
@@ -528,7 +549,7 @@ def test_coordinate_operations_secondary_display_propagation(d, fake):
     assert fake.last_rpc("click") == [100, 200, 400, 2]
 
     d.long_click(100, 200, duration=0.4, display_id=2, use_swipe=True)
-    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 80, 2]
+    assert fake.last_rpc("swipe") == [100, 200, 100, 200, 120, 2]
 
     before_len = len(fake.rpc_calls)
     d.double_click(0.25, 0.25, duration=0.01, display_id=3)
@@ -662,7 +683,7 @@ def test_display_selector_actions_inject_on_target_display(d, fake):
     assert fake.last_rpc("click") == [360, 150, 400, 5]
 
     el.long_click(duration=0.4, use_swipe=True)
-    assert fake.last_rpc("swipe") == [360, 150, 360, 150, 80, 5]
+    assert fake.last_rpc("swipe") == [360, 150, 360, 150, 120, 5]
 
     el.swipe("left", steps=5)
     assert fake.last_rpc("swipe") == [360, 150, 40, 150, 5, 5]

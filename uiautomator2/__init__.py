@@ -40,7 +40,19 @@ PASTE_CONSUME_TIMEOUT = 1.0
 # A swipe-form long_click must not run up to the JSON-RPC deadline: leaving a
 # margin avoids a timeout that jsonrpc_call would treat as a server failure and
 # retry, injecting the same gesture twice.
-_LONG_CLICK_MAX_DURATION = HTTP_TIMEOUT - 10
+_LONG_CLICK_TIMEOUT_MARGIN = 10
+# The server delays 5 ms before the first move and sends (steps-1) moves before
+# UP, so steps * 5 ms is roughly the pressed time.
+_LONG_CLICK_SWIPE_STEP_SECONDS = 0.005
+# ViewConfiguration.getLongPressTimeout() defaults to 500 ms and AndroidX
+# Gestures.longClick presses for 1.5x that. A swipe whose UP lands exactly on
+# the threshold can be seen as a short press on fast devices, so keep the same
+# margin: with use_swipe=True, duration is a lower bound on the press time.
+_LONG_CLICK_SWIPE_PRESS_RATIO = 1.5
+# Maximum requested duration, i.e. the swipe that still fits the timeout.
+_LONG_CLICK_MAX_DURATION = (
+    (HTTP_TIMEOUT - _LONG_CLICK_TIMEOUT_MARGIN) / _LONG_CLICK_SWIPE_PRESS_RATIO
+)
 
 logger = logging.getLogger(__name__)
 
@@ -346,15 +358,18 @@ class _Device(_BaseClient):
         soon as they receive an ACTION_MOVE event, so on those devices it can
         silently turn a long press into a short press.
 
-        With ``use_swipe=True`` the duration is approximated as ``steps * 5ms``.
-        A gesture must finish before the JSON-RPC timeout, so durations above
-        ``HTTP_TIMEOUT - 10`` seconds raise ``ValueError`` instead of being
-        silently truncated; the 10 second margin covers connection and
-        response overhead so the swipe cannot time out and be retried as a
-        duplicate gesture.
+        With ``use_swipe=True`` the press lasts about ``1.5 * duration``
+        (``steps * 5ms`` for ``steps`` proportional to ``duration``), because a
+        press that lands exactly on the 500 ms long-press threshold can be
+        treated as a short press on fast devices; ``duration`` is therefore a
+        lower bound. A gesture must finish before the JSON-RPC timeout, so
+        durations that would run longer than ``HTTP_TIMEOUT - 10`` seconds
+        raise ``ValueError`` instead of being silently truncated; the 10 second
+        margin covers connection and response overhead so the swipe cannot time
+        out and be retried as a duplicate gesture.
 
         Args:
-            duration (float): seconds of pressed (approximate when use_swipe=True)
+            duration (float): seconds of pressed (a lower bound when use_swipe=True)
             display_id (int): target display ID
             use_swipe (bool): send a zero-length swipe instead of a timed click
         '''
@@ -366,9 +381,15 @@ class _Device(_BaseClient):
                     raise ValueError(
                         f"long_click duration={duration}s exceeds the safe maximum of "
                         f"{_LONG_CLICK_MAX_DURATION}s (HTTP_TIMEOUT={HTTP_TIMEOUT}s "
-                        f"minus a 10s margin for connection and response overhead)"
+                        f"minus a {_LONG_CLICK_TIMEOUT_MARGIN}s margin for connection "
+                        f"and response overhead, divided by the "
+                        f"{_LONG_CLICK_SWIPE_PRESS_RATIO}x long-press ratio)"
                     )
-                steps = max(2, int(duration * 200))
+                steps = max(
+                    2,
+                    int(round(duration / _LONG_CLICK_SWIPE_STEP_SECONDS *
+                              _LONG_CLICK_SWIPE_PRESS_RATIO)),
+                )
                 if display_id == 0:
                     self.jsonrpc.swipe(x, y, x, y, steps)
                 else:

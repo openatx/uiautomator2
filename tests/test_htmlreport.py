@@ -30,3 +30,25 @@ def test_htmlreport_forwards_long_click_options(monkeypatch):
         report.unpatch_click()
 
     assert session.long_click_calls == [(10, 20, .4, 2, True)]
+
+
+def test_htmlreport_forwards_positional_long_click_args(monkeypatch):
+    """_selector.py calls long_click(x, y, duration) positionally."""
+    report = HTMLReport.__new__(HTMLReport)
+    monkeypatch.setattr(report, "_record_screenshot", lambda pos=None: None)
+    monkeypatch.setattr(uiautomator2, "Session", _StubSession)
+
+    report.patch_click()
+    try:
+        session = _StubSession()
+        session.long_click(10, 20, .4)
+        session.long_click(10, 20, .4, use_swipe=True)
+        session.long_click(10, 20, .4, 2, True)
+    finally:
+        report.unpatch_click()
+
+    assert session.long_click_calls == [
+        (10, 20, .4, 0, False),
+        (10, 20, .4, 0, True),
+        (10, 20, .4, 2, True),
+    ]
