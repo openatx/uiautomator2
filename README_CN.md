@@ -547,10 +547,26 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = screen.dump_hierarchy()
     screen(text="登录").click()
     screen.xpath('//*[@text="登录"]').click()
-    screen.press("back")
+    screen.press("back")                 # 定向投给屏幕 5 的前台 App
+    screen.keyevent("back")
+    screen.long_press("back")
+    screen.send_text("hello")            # 按键注入，不聚焦、不弹输入法
     screen.send_keys("你好")             # 通过 ACTION_SET_TEXT 写入副屏
+    screen.ime_window()                  # None：屏幕 5 没有输入法窗口
+    d.ime_window(0)                      # 主屏键盘矩形
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
+
+    Android 13（API 33）及以上，server 会解析该屏前台 App 的 uid 并调用平台的
+    定向注入：目标 App 没有焦点时事件会被丢弃，而不是按主屏的输入焦点路由。
+    `press`、`keyevent`、`long_press` 都走这条路径；更低版本回退到只给事件打
+    displayId 标签，`keyevent`/`long_press` 最后再回退到 `input -d`。
+
+    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点（`set_text` 和
+    `send_keys` 都会隐式聚焦）会请求显示键盘，而键盘总是出现在物理屏。键盘
+    弹着时，未定向的 `back` 等按键可能被主屏输入法收到，虚拟屏收不到。
+    `send_text` 用按键注入文字，不聚焦输入框、不建立输入法会话，因此不会弹
+    键盘；但它只支持 ASCII/拉丁字符，无法投递时返回 `False`。
 
     副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
     第一个 `EditText`，不依赖全局 IME 的焦点；
@@ -913,6 +929,8 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 ```python
 d.send_keys("你好123abcEFG")
 d.send_keys("你好123abcEFG", clear=True)
+
+d.send_text("Hello123abcEFG") # 按键注入文字，不聚焦、不弹输入法（仅 ASCII）
 
 d.clear_text() # 清除输入框所有内容
 

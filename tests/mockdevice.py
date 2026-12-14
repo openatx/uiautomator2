@@ -713,6 +713,11 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "getDisplays":
         return [{"id": display_id, "width": size[0], "height": size[1]}
                 for display_id, size in sorted(device.display_sizes.items())]
+    if method == "getImeWindow":
+        display_id = params[0] if params else 0
+        if display_id == 0:
+            return [0, 1500, SCREEN_SIZE[0], SCREEN_SIZE[1]]
+        return None
     if method == "takeScreenshot":
         return device.take_screenshot_b64()
     if method == "objInfo":
@@ -752,7 +757,9 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
                     device.remove_node(node)
                     break
         return True
-    if method in ("pressKey", "pressKeyCode", "injectInputEvent", "swipe",
+    if method in ("pressKey", "pressKeyCode", "longPressKey", "longPressKeyCode",
+                  "sendText",
+                  "injectInputEvent", "swipe",
                   "swipePoints", "drag", "dragTo", "flingForward", "flingBackward",
                   "flingToBeginning", "flingToEnd", "scrollForward", "scrollBackward",
                   "scrollToBeginning", "scrollToEnd", "scrollTo", "gesture",

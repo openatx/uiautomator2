@@ -558,10 +558,30 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = screen.dump_hierarchy()
     screen(text="Login").click()
     screen.xpath('//*[@text="Login"]').click()
-    screen.press("back")
+    screen.press("back")                 # targeted at display 5's focused app
+    screen.keyevent("back")
+    screen.long_press("back")
+    screen.send_text("hello")            # key events, no IME focus
     screen.send_keys("hello")            # ACTION_SET_TEXT on display 5
+    screen.ime_window()                  # None: no IME window on display 5
+    d.ime_window(0)                      # keyboard bounds on the main display
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
+
+    On Android 13 (API 33) and newer the server resolves the uid of the app
+    focused on the display and passes it to the platform's targeted injection:
+    an event whose target app is not focused is dropped instead of following
+    the main display's input focus. `press`, `keyevent` and `long_press` all use
+    this path; on older systems they fall back to tagging the event with the
+    display id, and `keyevent`/`long_press` keep `input -d` as the last resort.
+
+    A virtual display cannot host the system IME: focusing an `EditText` there
+    (which `set_text` and `send_keys` do implicitly) asks the platform to show
+    the keyboard, and it always appears on the physical display. While it is
+    open, an untargeted key such as `back` may reach the IME instead of the
+    virtual display. `send_text` avoids this by typing with key events: it does
+    not focus the field or start an IME session, but only ASCII/Latin text can
+    be sent, and it returns `False` when nothing was delivered.
 
     `send_keys` on a secondary display writes to its focused editable node and
     falls back to the first `EditText` on that screen; it does not depend on
@@ -955,6 +975,8 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 ```python
 d.send_keys("Hello123abcEFG") # Send text
 d.send_keys("Hello123abcEFG", clear=True) # Clear existing text then send
+
+d.send_text("Hello123abcEFG") # Type with key events: no IME focus (ASCII only)
 
 d.clear_text() # Clear all content in the input field
 

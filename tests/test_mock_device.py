@@ -321,6 +321,10 @@ def test_press_and_keyevent(d, fake):
     assert ["input", "keyevent", "--longpress", "25"] in fake.shell_calls
     assert ["input", "keyevent", "HOME"] in fake.shell_calls
 
+    assert d.send_text("hi") is True
+    assert fake.last_rpc("sendText") == ["hi", 0]
+    assert d.ime_window()["height"] == 420
+
 
 def test_screen_orientation_and_traversal(d, fake):
     d.screen_off()
@@ -636,6 +640,10 @@ def test_coordinate_operations_reject_invalid_display_id(d, fake, bad_display_id
         d.swipe(10, 20, 30, 40, steps=15, display_id=bad_display_id)
     with pytest.raises(ValueError, match="display_id"):
         d.swipe_points([(10, 20), (30, 40)], duration=0.1, display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.send_text("hi", display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.ime_window(display_id=bad_display_id)
 
     assert fake.rpc_calls == before_calls
 
@@ -771,13 +779,81 @@ def test_display_handle_keys_and_text(d, fake):
     assert disp.press(4) is True
     assert fake.last_rpc("pressKeyCode") == [4, 0, 5]
 
+    # Keys are injected by the server so they can be targeted at the display's
+    # top task, not routed through the main screen's input focus.
     disp.keyevent("back")
-    assert ["input", "-d", "5", "keyevent", "BACK"] in fake.shell_calls
+    assert fake.last_rpc("pressKey") == ["back", 5]
+    disp.keyevent(4)
+    assert fake.last_rpc("pressKeyCode") == [4, 0, 5]
+
+    disp.long_press("back")
+    assert fake.last_rpc("longPressKey") == ["back", 5]
+    disp.long_press(4)
+    assert fake.last_rpc("longPressKeyCode") == [4, 5]
 
     disp.send_keys("hello")
     assert disp(className="android.widget.EditText").get_text() == "hello"
     disp.clear_text()
     assert disp(className="android.widget.EditText").get_text() == ""
+
+    # Directed text injection never goes through ACTION_SET_TEXT/IME.
+    set_text_calls = len(fake.rpc_calls_of("setText"))
+    assert disp.send_text("hello") is True
+    assert fake.last_rpc("sendText") == ["hello", 5]
+    assert len(fake.rpc_calls_of("setText")) == set_text_calls
+
+
+def test_ime_window_reports_keyboard_on_default_display_only(d, fake):
+    assert d.ime_window() == {
+        "left": 0, "top": 1500, "right": 1080, "bottom": 1920,
+        "width": 1080, "height": 420,
+    }
+    assert fake.last_rpc("getImeWindow") == [0]
+
+    # The virtual display has no IME window: the platform puts the keyboard on
+    # the default display even when its EditText has focus.
+    assert d.ime_window(5) is None
+    assert fake.last_rpc("getImeWindow") == [5]
+    assert d.display(5).ime_window() is None
+    assert fake.last_rpc("getImeWindow") == [5]
+
+
+def test_keyevent_falls_back_to_shell_for_unknown_key_names(d, fake):
+    class RecordingRPC:
+        def __init__(self, result):
+            self.result = result
+            self.calls = []
+
+        def pressKey(self, key, display_id):
+            self.calls.append((key, display_id))
+            return self.result
+
+    disp = d.display(5)
+    rpc = RecordingRPC(False)
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: rpc))
+    try:
+        disp.keyevent("wakeup")
+    finally:
+        monkeypatch.undo()
+    assert rpc.calls == [("wakeup", 5)]
+    assert ["input", "-d", "5", "keyevent", "WAKEUP"] in fake.shell_calls
+
+
+def test_long_press_falls_back_to_shell_on_old_apk(d, fake):
+    class OldRPC:
+        def longPressKey(self, key, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+        longPressKeyCode = longPressKey
+
+    disp = d.display(5)
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    try:
+        disp.long_press("back")
+    finally:
+        monkeypatch.undo()
+    assert ["input", "-d", "5", "keyevent", "--longpress", "BACK"] in fake.shell_calls
 
 
 def test_display_send_keys_falls_back_to_editable_node(d, fake):
