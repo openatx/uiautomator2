@@ -113,6 +113,16 @@ class Selector(dict):
         else:
             self['instance'] = i
 
+    def clear_instance(self):
+        # Remove the instance that update_instance would overwrite, so counting
+        # sees every match of the selector that is being indexed.
+        if self[self.__childOrSiblingSelector]:
+            target = self[self.__childOrSiblingSelector][-1]
+        else:
+            target = self
+        if 'instance' in target:
+            del target['instance']
+
 
 class _ActionProxy(object):
     """Base for ``UiObject.fling``/``UiObject.scroll``.
@@ -538,10 +548,11 @@ class UiObject(object):
             )
         selector = self.selector.clone()
         if instance < 0:
-            selector['instance'] = 0
-            del selector['instance']
+            selector.clear_instance()
             count = self.jsonrpc.count(selector)
-            assert instance + count >= 0
+            if instance + count < 0:
+                raise IndexError(
+                    f"index {instance} is out of range, {count} elements match")
             instance += count
 
         selector.update_instance(instance)
