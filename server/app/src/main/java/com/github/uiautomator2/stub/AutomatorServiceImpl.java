@@ -32,6 +32,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -41,6 +42,7 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Base64OutputStream;
+import android.util.SparseArray;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
@@ -56,6 +58,8 @@ import java.util.Set;
 import java.util.TimerTask;
 
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import androidx.test.uiautomator.Configurator;
 import androidx.test.uiautomator.Direction;
@@ -661,29 +665,181 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (displayId == Display.DEFAULT_DISPLAY) {
             return pressKey(key);
         }
-        int keyCode;
-        switch (key.toLowerCase()) {
-            case "home": keyCode = KeyEvent.KEYCODE_HOME; break;
-            case "back": keyCode = KeyEvent.KEYCODE_BACK; break;
-            case "left": keyCode = KeyEvent.KEYCODE_DPAD_LEFT; break;
-            case "right": keyCode = KeyEvent.KEYCODE_DPAD_RIGHT; break;
-            case "up": keyCode = KeyEvent.KEYCODE_DPAD_UP; break;
-            case "down": keyCode = KeyEvent.KEYCODE_DPAD_DOWN; break;
-            case "center": keyCode = KeyEvent.KEYCODE_DPAD_CENTER; break;
-            case "menu": keyCode = KeyEvent.KEYCODE_MENU; break;
-            case "search": keyCode = KeyEvent.KEYCODE_SEARCH; break;
-            case "enter": keyCode = KeyEvent.KEYCODE_ENTER; break;
-            case "delete":
-            case "del": keyCode = KeyEvent.KEYCODE_DEL; break;
-            case "recent": keyCode = KeyEvent.KEYCODE_APP_SWITCH; break;
-            case "volume_up": keyCode = KeyEvent.KEYCODE_VOLUME_UP; break;
-            case "volume_down": keyCode = KeyEvent.KEYCODE_VOLUME_DOWN; break;
-            case "volume_mute": keyCode = KeyEvent.KEYCODE_VOLUME_MUTE; break;
-            case "camera": keyCode = KeyEvent.KEYCODE_CAMERA; break;
-            case "power": keyCode = KeyEvent.KEYCODE_POWER; break;
-            default: return false;
+        int keyCode = keyCodeOf(key);
+        if (keyCode < 0) {
+            return false;
         }
-        return device.pressKeyCode(keyCode, 0, displayId);
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCode(keyCode, 0, displayId, targetUid);
+    }
+
+    /**
+     * Long presses a key by name on one display.
+     *
+     * The shell ``input keyevent --longpress`` path used by older clients is
+     * not display directed: with an IME open on the main display the key lands
+     * there. Injecting the down/up pair ourselves keeps the event on the
+     * target display.
+     */
+    @Override
+    public boolean longPressKey(String key, int displayId) {
+        int keyCode = keyCodeOf(key);
+        if (keyCode < 0) {
+            return false;
+        }
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCodeLong(keyCode, 0, displayId, targetUid);
+    }
+
+    /**
+     * Types text with key events instead of an IME, so an EditText on a virtual
+     * display does not request the main display's keyboard.
+     *
+     * Only characters representable by the virtual keyboard (ASCII/Latin) can
+     * be sent. On a secondary display this needs Android 13+ and a resolvable
+     * focused app uid; false means the text could not be delivered, but a
+     * rejection partway through may have typed a prefix already.
+     */
+    @Override
+    public boolean sendText(String text, int displayId) {
+        return device.sendText(text, displayId, getDisplayTargetUid(displayId));
+    }
+
+    /**
+     * Bounds of the input method window on {@code displayId}.
+     *
+     * A virtual display normally has no IME window (the platform puts it on the
+     * default display), so this returns null there. That is exactly what a
+     * caller needs to know before assuming the keyboard covers the UI it reads.
+     *
+     * @return {left, top, right, bottom}, or null when no IME window exists
+     */
+    @Override
+    public int[] getImeWindow(int displayId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return null;
+        }
+        try {
+            SparseArray<List<AccessibilityWindowInfo>> allWindows =
+                    getUiAutomation().getWindowsOnAllDisplays();
+            List<AccessibilityWindowInfo> windows = allWindows.get(displayId);
+            if (windows == null) {
+                return null;
+            }
+            for (AccessibilityWindowInfo window : windows) {
+                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    Rect bounds = new Rect();
+                    window.getBoundsInScreen(bounds);
+                    return new int[]{bounds.left, bounds.top, bounds.right, bounds.bottom};
+                }
+            }
+        } catch (Throwable t) {
+            Ln.w("Cannot read the IME window of display " + displayId, t);
+        }
+        return null;
+    }
+
+    private static int keyCodeOf(String key) {
+        switch (key.toLowerCase()) {
+            case "home": return KeyEvent.KEYCODE_HOME;
+            case "back": return KeyEvent.KEYCODE_BACK;
+            case "left": return KeyEvent.KEYCODE_DPAD_LEFT;
+            case "right": return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case "up": return KeyEvent.KEYCODE_DPAD_UP;
+            case "down": return KeyEvent.KEYCODE_DPAD_DOWN;
+            case "center": return KeyEvent.KEYCODE_DPAD_CENTER;
+            case "menu": return KeyEvent.KEYCODE_MENU;
+            case "search": return KeyEvent.KEYCODE_SEARCH;
+            case "enter": return KeyEvent.KEYCODE_ENTER;
+            case "delete":
+            case "del": return KeyEvent.KEYCODE_DEL;
+            case "recent": return KeyEvent.KEYCODE_APP_SWITCH;
+            case "volume_up": return KeyEvent.KEYCODE_VOLUME_UP;
+            case "volume_down": return KeyEvent.KEYCODE_VOLUME_DOWN;
+            case "volume_mute": return KeyEvent.KEYCODE_VOLUME_MUTE;
+            case "camera": return KeyEvent.KEYCODE_CAMERA;
+            case "power": return KeyEvent.KEYCODE_POWER;
+            default: return -1;
+        }
+    }
+
+    /**
+     * Uid for a directed key on {@code displayId}, or null when the key must
+     * not be injected.
+     *
+     * Android 13+ can only keep a secondary display's key away from the main
+     * display when the focused app uid is known. Returning null makes the RPC
+     * answer false instead of injecting an untargeted event that could reach
+     * the main display's IME. Older systems have no targeted path, so they keep
+     * the display-id injection.
+     */
+    private Integer getKeyTargetUid(int displayId) {
+        int targetUid = getDisplayTargetUid(displayId);
+        if (targetUid < 0
+                && DisplayWindowTarget.needsTargetUid(displayId, Build.VERSION.SDK_INT)) {
+            Ln.d("No focused app uid on display " + displayId + "; key not injected");
+            return null;
+        }
+        return targetUid;
+    }
+
+    /**
+     * Uid of the app whose window is focused on {@code displayId}, or -1.
+     *
+     * Android 13's targeted injectInputEvent needs it: an event is only
+     * delivered when the focused window belongs to that uid, which is what
+     * keeps a secondary display's keys away from the main display's IME.
+     */
+    private int getDisplayTargetUid(int displayId) {
+        if (displayId == Display.DEFAULT_DISPLAY
+                || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return -1;
+        }
+        try {
+            SparseArray<List<AccessibilityWindowInfo>> allWindows =
+                    getUiAutomation().getWindowsOnAllDisplays();
+            List<AccessibilityWindowInfo> windows = allWindows.get(displayId);
+            if (windows == null) {
+                return -1;
+            }
+            List<DisplayWindowTarget.Window> candidates = new ArrayList<>(windows.size());
+            for (int index = 0; index < windows.size(); index++) {
+                AccessibilityWindowInfo window = windows.get(index);
+                candidates.add(new DisplayWindowTarget.Window(
+                        index, window.getType(), window.isFocused()));
+            }
+            DisplayWindowTarget.Window target = DisplayWindowTarget.select(candidates);
+            if (target == null) {
+                return -1;
+            }
+            AccessibilityNodeInfo root = windows.get(target.index).getRoot();
+            if (root == null) {
+                return -1;
+            }
+            try {
+                if (root.getPackageName() == null) {
+                    return -1;
+                }
+                String packageName = root.getPackageName().toString();
+                return mInstrumentation.getContext().getPackageManager()
+                        .getApplicationInfo(packageName, 0).uid;
+            } finally {
+                // recycle() is deprecated and a no-op from API 33 on.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    root.recycle();
+                }
+            }
+        } catch (Throwable t) {
+            Ln.d("Cannot resolve the focused uid of display " + displayId + ": "
+                    + t.getClass().getSimpleName());
+            return -1;
+        }
     }
 
     /**
@@ -711,7 +867,20 @@ public class AutomatorServiceImpl implements AutomatorService {
 
     @Override
     public boolean pressKeyCode(int keyCode, int metaState, int displayId) {
-        return device.pressKeyCode(keyCode, metaState, displayId);
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCode(keyCode, metaState, displayId, targetUid);
+    }
+
+    @Override
+    public boolean longPressKeyCode(int keyCode, int displayId) {
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.pressKeyCodeLong(keyCode, 0, displayId, targetUid);
     }
 
     /**

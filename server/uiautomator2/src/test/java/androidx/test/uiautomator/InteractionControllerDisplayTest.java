@@ -2,6 +2,7 @@ package androidx.test.uiautomator;
 
 import android.graphics.Point;
 import android.view.InputEvent;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import org.junit.Test;
@@ -98,5 +99,152 @@ public class InteractionControllerDisplayTest {
                 "display:5",
                 "inject"
         ), trace);
+    }
+
+    private static class KeyTraceController extends InteractionController {
+        final List<String> trace = new ArrayList<>();
+        boolean targetedSucceeds = true;
+        boolean displayIdSucceeds = true;
+
+        KeyTraceController() {
+            super(null);
+        }
+
+        @Override
+        boolean prepareKeyEvent(InputEvent event, int displayId) {
+            trace.add("display:" + displayId);
+            return displayIdSucceeds;
+        }
+
+        @Override
+        boolean injectTargetedKeyEvent(InputEvent event, int targetUid) {
+            trace.add("targeted:" + targetUid);
+            return targetedSucceeds;
+        }
+
+        @Override
+        boolean injectEventSync(InputEvent event) {
+            trace.add("inject");
+            return true;
+        }
+
+        @Override
+        KeyEvent[] obtainTextEvents(String text) {
+            KeyEvent down = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A);
+            KeyEvent up = new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A);
+            return new KeyEvent[]{down, up};
+        }
+    }
+
+    @Test
+    public void secondaryDisplayKeysTargetTheFocusedAppUid() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123", "display:5", "targeted:10123"),
+                controller.trace);
+    }
+
+    @Test
+    public void targetedKeyInjectionIsDroppedWhenRejected() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        // Retrying without the uid would follow the global input focus and can
+        // reach the main display's IME, so the key is reported as not sent.
+        assertFalse(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void targetedLongPressIsDroppedWhenRejected() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        assertFalse(controller.sendLongKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void unknownTargetUidKeepsLegacyInjection() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, -1));
+        assertEquals(Arrays.asList("display:5", "inject", "display:5", "inject"),
+                controller.trace);
+    }
+
+    @Test
+    public void defaultDisplayKeepsLegacyInjection() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 0, 10123));
+        assertEquals(Arrays.asList("inject", "inject"), controller.trace);
+    }
+
+    @Test
+    public void secondaryDisplayFailsSafelyWhenSetDisplayIdUnavailable() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.displayIdSucceeds = false;
+
+        assertFalse(controller.sendKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5"), controller.trace);
+    }
+
+    @Test
+    public void sendTextOnDefaultDisplayKeepsNonTargetedInjection() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendText("a", 0, -1));
+        assertEquals(Arrays.asList("inject", "inject"), controller.trace);
+    }
+
+    @Test
+    public void sendTextReturnsFalseWhenTheTextNeedsAnIme() {
+        InteractionController controller = new InteractionController(null) {
+            @Override
+            KeyEvent[] obtainTextEvents(String text) {
+                return null;
+            }
+
+            @Override
+            boolean injectEventSync(InputEvent event) {
+                throw new AssertionError("nothing should be injected");
+            }
+        };
+
+        assertFalse(controller.sendText("你好", 5, 10123));
+        assertFalse(controller.sendText("你好", 0, -1));
+    }
+
+    @Test
+    public void sendTextOnSecondaryDisplayNeedsATargetUid() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertFalse(controller.sendText("a", 5, -1));
+        assertTrue(controller.trace.isEmpty());
+
+        assertTrue(controller.sendText("a", 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123",
+                "display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void sendTextStopsAfterAFailedTargetedEvent() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        assertFalse(controller.sendText("a", 5, 10123));
+        // The first event failed, so the second one must not be replayed.
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void longPressSendsDownAndUpToTheSameTarget() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertTrue(controller.sendLongKey(KeyEvent.KEYCODE_BACK, 0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123",
+                "display:5", "targeted:10123"), controller.trace);
     }
 }

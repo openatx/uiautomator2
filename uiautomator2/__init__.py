@@ -472,7 +472,11 @@ class _Device(_BaseClient):
             volume_mute, camera, power.
 
         Args:
-            display_id (int): inject the key event into this display (Android 11+)
+            display_id (int): inject the key event into this display (Android 11+).
+                On Android 13+ the server targets the app focused on that
+                display; when the target is rejected or its uid cannot be
+                resolved this returns False instead of retrying an untargeted
+                injection that could reach the main display's IME.
         """
         _validate_display_id(display_id)
         with self._operation_delay("press"):
@@ -493,12 +497,26 @@ class _Device(_BaseClient):
         Args:
             key: key name or key code
             display_id (int): target display ID
-        
+
         Examples:
             long_press("home") same as "adb shell input keyevent --longpress KEYCODE_HOME"
         """
         _validate_display_id(display_id)
         with self._operation_delay("press"):
+            if display_id:
+                # ``input -d keyevent --longpress`` follows the global input
+                # focus, so a virtual display's key can reach the main screen's
+                # IME. The server injects the down/up pair on the display
+                # instead; a false result (unknown key name, rejected target or
+                # an older u2.apk) keeps the shell path as the last resort.
+                try:
+                    if isinstance(key, int):
+                        if self.jsonrpc.longPressKeyCode(key, display_id):
+                            return
+                    elif self.jsonrpc.longPressKey(str(key).lower(), display_id):
+                        return
+                except RPCUnknownError:
+                    pass
             args = ["input"]
             if display_id:
                 args.extend(["-d", str(display_id)])
@@ -617,7 +635,9 @@ class _Device(_BaseClient):
             display_id (int): target display. The global IME cannot target a
                 display, so a secondary display writes ACTION_SET_TEXT to its
                 focused editable node, falling back to the first EditText on
-                that display. A direct set_text() needs neither focus nor IME.
+                that display. That can focus the field and ask the platform to
+                show the keyboard on the physical display; send_text() types
+                with key events instead and never opens an IME.
         """
         _validate_display_id(display_id)
         if display_id:
@@ -662,11 +682,88 @@ class _Device(_BaseClient):
             display_id (int): inject the key event into this display (Android 10+)
         """
         _validate_display_id(display_id)
-        v = v.upper()
         if display_id:
-            self.shell(["input", "-d", str(display_id), "keyevent", v])
+            # The server targets the key at the display's top task. Any false
+            # result (unknown key name, rejected target or an older u2.apk)
+            # keeps the shell command as the last resort, which follows the
+            # global input focus.
+            try:
+                if isinstance(v, int):
+                    if self.jsonrpc.pressKeyCode(v, 0, display_id):
+                        return
+                elif self.jsonrpc.pressKey(str(v).lower(), display_id):
+                    return
+            except RPCUnknownError:
+                pass
+            self.shell(["input", "-d", str(display_id), "keyevent", str(v).upper()])
         else:
-            self.shell("input keyevent " + v)
+            self.shell("input keyevent " + str(v).upper())
+
+    def send_text(self, text: str, display_id: int = 0) -> bool:
+        """Type text with key events instead of an IME.
+
+        Unlike ``send_keys`` this neither focuses an EditText nor starts an IME
+        session, so a virtual display does not open the keyboard on the main
+        display. Only characters representable by the virtual keyboard
+        (ASCII/Latin, no Chinese) can be sent.
+
+        A secondary display needs Android 13 (API 33) or newer: the key events
+        can only be directed when the uid of that display's focused app is
+        known. The installed u2.apk must provide the ``sendText`` RPC, otherwise
+        this raises ``RPCUnknownError``.
+
+        Args:
+            text: text to type
+            display_id (int): target display
+
+        Returns:
+            True when every character was injected. False means the text
+            cannot be represented, or the target was unavailable before the
+            first character. A rejection partway through can have typed a
+            prefix already; clear the field before retrying the whole text.
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("sendText", text, display_id)
+
+    def ime_window(self, display_id: int = 0) -> Optional[Dict[str, int]]:
+        """Bounds of the input method window on a display.
+
+        A virtual display usually has no IME window: Android puts the keyboard
+        on the default display even when an EditText on the virtual display has
+        focus. Use this to check whether reading the UI would include the
+        keyboard, or whether ``ime_window(0)`` is covering the physical screen.
+
+        Args:
+            display_id (int): target display
+
+        Returns:
+            ``{"left": .., "top": .., "right": .., "bottom": .., "width": ..,
+            "height": ..}`` or None when the display has no IME window.
+        """
+        _validate_display_id(display_id)
+        bounds = self._display_rpc("getImeWindow", display_id)
+        if not bounds:
+            return None
+        left, top, right, bottom = bounds
+        return {
+            "left": left,
+            "top": top,
+            "right": right,
+            "bottom": bottom,
+            "width": right - left,
+            "height": bottom - top,
+        }
+
+    def _display_rpc(self, method: str, *params):
+        """Call a multi-display RPC with the usual old-apk hint."""
+        try:
+            return getattr(self.jsonrpc, method)(*params)
+        except RPCUnknownError as e:
+            if "-32601" not in str(e) and "Method not found" not in str(e):
+                raise
+            raise RPCUnknownError(
+                f"{method} is not supported by the installed u2.apk; "
+                "upgrade it with `python -m uiautomator2 init`") from e
 
     @cached_property
     def serial(self) -> str:
@@ -1396,6 +1493,12 @@ class DisplayProxy:
 
     def clear_text(self):
         return self._device.clear_text(display_id=self.display_id)
+
+    def send_text(self, text: str) -> bool:
+        return self._device.send_text(text, display_id=self.display_id)
+
+    def ime_window(self) -> Optional[Dict[str, int]]:
+        return self._device.ime_window(self.display_id)
 
     def app_start(self, package_name: str, activity: Optional[str] = None,
                   wait: bool = False, stop: bool = False,

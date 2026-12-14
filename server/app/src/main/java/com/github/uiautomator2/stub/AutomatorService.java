@@ -417,6 +417,46 @@ public interface AutomatorService {
     boolean pressKeyCode(int keyCode, int metaState, int displayId);
 
     /**
+     * Simulates a long press using key name on the specified display.
+     *
+     * @param key       possible key name is home, back, left, right, up, down, center, menu, search, enter, delete(or del), recent(recent apps), volume_up, volume_down, volume_mute, camera, power
+     * @param displayId target display ID
+     * @return true if successful, else return false
+     */
+    boolean longPressKey(String key, int displayId);
+
+    /**
+     * Simulates a long press using a key code on the specified display.
+     *
+     * @param keyCode   the key code of the event.
+     * @param displayId target display ID
+     * @return true if successful, else return false
+     */
+    boolean longPressKeyCode(int keyCode, int displayId);
+
+    /**
+     * Types text with key events instead of an IME on the specified display.
+     *
+     * It does not focus an EditText or start an IME session, so a virtual
+     * display does not open the keyboard on the default display. Only
+     * characters representable by the virtual keyboard can be sent.
+     *
+     * @param text      text to type
+     * @param displayId target display ID
+     * @return true if every character was injected; false when the text cannot
+     *         be represented or targeting failed (a prefix may already be typed)
+     */
+    boolean sendText(String text, int displayId);
+
+    /**
+     * Bounds of the input method window on the specified display.
+     *
+     * @param displayId target display ID
+     * @return {left, top, right, bottom}, or null when the display has no IME window
+     */
+    int[] getImeWindow(int displayId);
+
+    /**
      * This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.
      *
      * @throws RemoteException
