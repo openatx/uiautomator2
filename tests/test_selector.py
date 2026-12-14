@@ -249,3 +249,16 @@ def test_getitem_negative_index_without_matches_raises_index_error():
     obj, _ = make_counted_ui_object(0)
     with pytest.raises(IndexError):
         obj[-1]
+
+
+def test_getitem_negative_index_counts_child_matches_without_pinned_instance():
+    # d(text="Parent").child(text="Cell", instance=1)[-1] must count every
+    # matching child, not only the ones from instance=1 on.
+    session = Mock()
+    session.jsonrpc.count.side_effect = lambda selector: (
+        0 if selector["childOrSiblingSelector"][-1].get("instance") is not None
+        else 3)
+    obj = UiObject(session,
+                   Selector(text="Parent").child(text="Cell", instance=1))
+
+    assert obj[-1].selector["childOrSiblingSelector"][-1]["instance"] == 2
