@@ -547,6 +547,45 @@ public class UiDevice implements Searchable {
     }
 
     /**
+     * Simulates a short press using a key code on the specified display,
+     * targeting the app that owns {@code targetUid}.
+     *
+     * @param keyCode the key code of the event
+     * @param metaState an integer in which each bit set to 1 represents a pressed meta key
+     * @param displayId the target display ID
+     * @param targetUid uid of the app focused on that display, or -1 when unknown
+     * @return true if successful, else return false
+     */
+    public boolean pressKeyCode(int keyCode, int metaState, int displayId, int targetUid) {
+        return getInteractionController().sendKey(keyCode, metaState, displayId, targetUid);
+    }
+
+    /**
+     * Simulates a long press using a key code on the specified display.
+     *
+     * @param keyCode the key code of the event
+     * @param metaState an integer in which each bit set to 1 represents a pressed meta key
+     * @param displayId the target display ID
+     * @param targetUid uid of the app focused on that display, or -1 when unknown
+     * @return true if successful, else return false
+     */
+    public boolean pressKeyCodeLong(int keyCode, int metaState, int displayId, int targetUid) {
+        return getInteractionController().sendLongKey(keyCode, metaState, displayId, targetUid);
+    }
+
+    /**
+     * Types text on the specified display without opening an IME.
+     *
+     * @param text ASCII text representable by the virtual keyboard
+     * @param displayId the target display ID
+     * @param targetUid uid of the app focused on that display, or -1 when unknown
+     * @return true if every character was injected
+     */
+    public boolean sendText(String text, int displayId, int targetUid) {
+        return getInteractionController().sendText(text, displayId, targetUid);
+    }
+
+    /**
      * Presses one or more keys.
      * <br/>
      * For example, you can simulate taking a screenshot on the device by pressing both the

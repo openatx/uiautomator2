@@ -331,6 +331,45 @@
       "example": [0, 0, 0]
     },
     {
+      "name": "longPressKey",
+      "category": "uidevice",
+      "description": "Simulates a long press using key name on the specified display.",
+      "params": [
+        { "name": "key", "type": "String" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": ["", 0]
+    },
+    {
+      "name": "longPressKeyCode",
+      "category": "uidevice",
+      "description": "Simulates a long press using a key code on the specified display.",
+      "params": [
+        { "name": "keyCode", "type": "int" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0, 0]
+    },
+    {
+      "name": "sendText",
+      "category": "uidevice",
+      "description": "Types text with key events instead of an IME on the specified display.",
+      "params": [
+        { "name": "text", "type": "String" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": ["", 0]
+    },
+    {
+      "name": "getImeWindow",
+      "category": "uidevice",
+      "description": "Bounds of the input method window on the specified display.",
+      "params": [
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0]
+    },
+    {
       "name": "wakeUp",
       "category": "uidevice",
       "description": "This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.",

@@ -473,7 +473,7 @@ class InteractionController {
 
 
     public boolean sendText(String text) {
-        KeyEvent[] events = mKeyCharacterMap.getEvents(text.toCharArray());
+        KeyEvent[] events = obtainTextEvents(text);
 
         if (events != null) {
             long keyDelay = Configurator.getInstance().getKeyInjectionDelay();
@@ -494,12 +494,90 @@ class InteractionController {
         return true;
     }
 
+    /**
+     * Types {@code text} with key events instead of an IME.
+     *
+     * A secondary display needs a known target uid: without it the injected
+     * keys follow the global input focus and would reach the main display's
+     * IME. When that happens nothing is injected and false is returned, so a
+     * caller can fall back to ACTION_SET_TEXT rather than typing into the
+     * wrong window. A partially typed prefix is never replayed on another
+     * route.
+     *
+     * @param displayId target display
+     * @param targetUid uid of the app that owns the display's focused window,
+     *                  or -1 when unknown
+     * @return true if every key event was injected
+     */
+    public boolean sendText(String text, int displayId, int targetUid) {
+        if (text == null || text.isEmpty()) {
+            return true;
+        }
+        KeyEvent[] events = obtainTextEvents(text);
+        if (events == null || events.length == 0) {
+            return false;
+        }
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            if (targetUid < 0) {
+                Log.w(TAG, "Cannot target text input on display " + displayId
+                        + ": the focused app uid is unknown");
+                return false;
+            }
+            for (KeyEvent event2 : events) {
+                KeyEvent event = KeyEvent.changeTimeRepeat(event2,
+                        SystemClock.uptimeMillis(), 0);
+                if (!prepareKeyEvent(event, displayId)
+                        || !injectTargetedKeyEvent(event, targetUid)) {
+                    return false;
+                }
+                SystemClock.sleep(Configurator.getInstance().getKeyInjectionDelay());
+            }
+            return true;
+        }
+        return sendText(text);
+    }
+
+    /** Converts text into key events; separated for unit tests. */
+    KeyEvent[] obtainTextEvents(String text) {
+        if (mKeyCharacterMap == null) {
+            return null;
+        }
+        return mKeyCharacterMap.getEvents(text.toCharArray());
+    }
+
     public boolean sendKey(int keyCode, int metaState) {
         return sendKeys(new int[]{keyCode}, metaState);
     }
 
     public boolean sendKey(int keyCode, int metaState, int displayId) {
         return sendKeys(new int[]{keyCode}, metaState, displayId);
+    }
+
+    public boolean sendKey(int keyCode, int metaState, int displayId, int targetUid) {
+        return sendKeys(new int[]{keyCode}, metaState, displayId, targetUid);
+    }
+
+    /**
+     * Long presses a key on one display.
+     *
+     * {@code input keyevent --longpress} is not display directed, so a virtual
+     * display gets the same injection path as a short press: targeted first,
+     * display id afterwards, never "success" when nothing was delivered.
+     */
+    public boolean sendLongKey(int keyCode, int metaState, int displayId, int targetUid) {
+        final long downTime = SystemClock.uptimeMillis();
+        KeyEvent downEvent = new KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN,
+                keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                InputDevice.SOURCE_KEYBOARD);
+        if (!injectKeyEvent(downEvent, displayId, targetUid)) {
+            return false;
+        }
+        SystemClock.sleep(LONG_PRESS_DURATION_MS);
+        final long upTime = SystemClock.uptimeMillis();
+        KeyEvent upEvent = new KeyEvent(downTime, upTime, KeyEvent.ACTION_UP,
+                keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                InputDevice.SOURCE_KEYBOARD);
+        return injectKeyEvent(upEvent, displayId, targetUid);
     }
 
     /**
@@ -522,12 +600,25 @@ class InteractionController {
      * @return true if keys are sent.
      */
     public boolean sendKeys(int[] keyCodes, int metaState, int displayId) {
+        return sendKeys(keyCodes, metaState, displayId, -1);
+    }
+
+    /**
+     * Send multiple keys to one display, targeting {@code targetUid}'s window.
+     *
+     * @param keyCodes array of keycode
+     * @param metaState the pressed state of key modifiers
+     * @param displayId the target display ID
+     * @param targetUid uid of the app focused on {@code displayId}, or -1
+     * @return true if keys are sent.
+     */
+    public boolean sendKeys(int[] keyCodes, int metaState, int displayId, int targetUid) {
         final long eventTime = SystemClock.uptimeMillis();
         for (int keyCode : keyCodes) {
             KeyEvent downEvent = new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN,
                     keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                     InputDevice.SOURCE_KEYBOARD);
-            if (!injectKeyEvent(downEvent, displayId)) {
+            if (!injectKeyEvent(downEvent, displayId, targetUid)) {
                 return false;
             }
         }
@@ -535,7 +626,7 @@ class InteractionController {
             KeyEvent upEvent = new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_UP,
                     keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                     InputDevice.SOURCE_KEYBOARD);
-            if (!injectKeyEvent(upEvent, displayId)) {
+            if (!injectKeyEvent(upEvent, displayId, targetUid)) {
                 return false;
             }
         }
@@ -543,11 +634,38 @@ class InteractionController {
     }
 
     private boolean injectKeyEvent(InputEvent event, int displayId) {
-        if (displayId != Display.DEFAULT_DISPLAY && !InputManager.setDisplayId(event, displayId)) {
+        return injectKeyEvent(event, displayId, -1);
+    }
+
+    private boolean injectKeyEvent(InputEvent event, int displayId, int targetUid) {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            return injectEventSync(event);
+        }
+        if (!prepareKeyEvent(event, displayId)) {
             Log.e(TAG, "Cannot associate display id " + displayId + " to a key event");
             return false;
         }
+        if (targetUid >= 0) {
+            if (injectTargetedKeyEvent(event, targetUid)) {
+                Log.d(TAG, "Injected key on display " + displayId + " for uid " + targetUid);
+                return true;
+            }
+            // The targeted overload needs Android 13 and a focused target uid.
+            // Keep the old behaviour instead of dropping the key entirely.
+            Log.d(TAG, "Targeted key injection was rejected on display " + displayId
+                    + "; falling back to the display id path");
+        } else {
+            Log.d(TAG, "Injected key on display " + displayId + " without a target uid");
+        }
         return injectEventSync(event);
+    }
+
+    boolean prepareKeyEvent(InputEvent event, int displayId) {
+        return InputManager.setDisplayId(event, displayId);
+    }
+
+    boolean injectTargetedKeyEvent(InputEvent event, int targetUid) {
+        return InputManager.injectInputEventTargeted(event, targetUid);
     }
 
     /**
