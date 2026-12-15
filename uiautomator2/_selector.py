@@ -475,28 +475,28 @@ class UiObject(object):
 
         return Iter()
 
-    def right(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+    def right(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def onrightof(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect2["left"] - rect1["right"] if top < bottom else -1
 
         return self.__view_beside(onrightof, selector, **kwargs)
 
-    def left(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+    def left(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def onleftof(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect1["left"] - rect2["right"] if top < bottom else -1
 
         return self.__view_beside(onleftof, selector, **kwargs)
 
-    def up(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+    def up(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def above(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect1["top"] - rect2["bottom"] if left < right else -1
 
         return self.__view_beside(above, selector, **kwargs)
 
-    def down(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+    def down(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def under(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect2["top"] - rect1["bottom"] if left < right else -1

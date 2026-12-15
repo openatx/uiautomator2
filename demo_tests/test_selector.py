@@ -41,8 +41,11 @@ def test_exists2(app: u2.Device):
     assert app(addition_label).right(not_exist_label) is None
 
 def test_selector_compatibility():
-    # 1. Basic creation
+    # 1. Basic creation with nested child/sibling selectors
     s1 = Selector(text="Login", clickable=True, instance=1)
+    s1.child(text="Nested")
+    s1.sibling(text="Sibling")
+    original_mask = s1["mask"]
 
     # 2. positional copy
     s2 = Selector(s1)
@@ -50,19 +53,32 @@ def test_selector_compatibility():
     # 3. keyword copy
     s3 = Selector(selector=s1)
 
-    # 4. Verify deep copy independence
-    s2["text"] = "Logout"
-    s2.child(text="Button")
+    # 4. Verify deep copy independence for both copy styles
+    for copied in (s2, s3):
+        copied["text"] = "Logout"
+        copied.child(text="Button")
+        assert copied["text"] == "Logout"
+        assert copied["childOrSiblingSelector"][-1]["text"] == "Button"
     assert s1["text"] == "Login"
-    assert s2["text"] == "Logout"
+    assert s1["mask"] == original_mask
+    assert s1["childOrSibling"] == ["child", "sibling"]
+    assert [s["text"] for s in s1["childOrSiblingSelector"]] == ["Nested", "Sibling"]
 
     # 5. Test clone() method
     s4 = s1.clone()
     assert s4["text"] == "Login"
+    s4["text"] = "Cloned"
+    s4.child(text="ClonedChild")
+    assert s1["text"] == "Login"
+    assert s1["mask"] == original_mask
 
     # 6. Test deepcopy
     s5 = deepcopy(s1)
     assert s5["text"] == "Login"
+    s5["text"] = "DeepCopied"
+    s5.child(text="DeepCopiedChild")
+    assert s1["text"] == "Login"
+    assert s1["mask"] == original_mask
 
     # 7. Chained calls for child / sibling
     s6 = Selector(text="Parent")
@@ -72,10 +88,8 @@ def test_selector_compatibility():
     s6.sibling(selector=s2)
 
     # 9. Error handling test
-    try:
+    with pytest.raises(TypeError):
         Selector("invalid")  # Pass non-Selector object
-    except TypeError as e:
-        print("9. Type error caught successfully:", e)
 
 
 def test_selector_info(app: u2.Device):
