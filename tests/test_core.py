@@ -16,7 +16,7 @@ import adbutils
 import pytest
 from adbutils import FileInfo
 
-from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, _http_request, reconnect_device
+from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, _http_request, _limit_device_timeout, reconnect_device
 from uiautomator2.exceptions import ConnectError, HTTPError, HTTPTimeoutError
 
 
@@ -368,3 +368,81 @@ class TestWaitForDevice:
         with patch("uiautomator2.base.reconnect_device", return_value=device) as reconnect:
             assert client._wait_for_device() is device
         reconnect.assert_called_once_with("127.0.0.1:6555", timeout=10)
+
+
+class TestConnectTimeout:
+    """Test the timeout argument of connect() and its plumbing"""
+
+    def test_connect_forwards_port_and_timeout(self):
+        from uiautomator2 import connect
+
+        with patch("uiautomator2.connect_usb") as connect_usb:
+            connect("127.0.0.1:6555", port=9009, timeout=5)
+        connect_usb.assert_called_once_with("127.0.0.1:6555", port=9009, timeout=5)
+
+    def test_connect_usb_forwards_timeout_to_device(self):
+        from uiautomator2 import connect_usb
+
+        with patch("uiautomator2.Device") as device_cls:
+            connect_usb("127.0.0.1:6555", timeout=5)
+        device_cls.assert_called_once_with("127.0.0.1:6555", port=DEFAULT_SERVER_PORT, timeout=5)
+
+    def test_base_client_uses_timeout_for_wait_and_startup(self):
+        from uiautomator2.base import _BaseClient
+
+        device = Mock()
+        with patch("uiautomator2.base.reconnect_device", return_value=device) as reconnect, \
+                patch.object(BasicUiautomatorServer, "__init__", return_value=None) as init:
+            client = _BaseClient("127.0.0.1:6555", port=9009, timeout=5)
+        reconnect.assert_called_once_with("127.0.0.1:6555", timeout=5)
+        init.assert_called_once_with(client, dev=device, device_server_port=9009, timeout=5)
+
+    def test_base_client_rejects_negative_timeout(self):
+        from uiautomator2.base import _BaseClient
+
+        with pytest.raises(ValueError):
+            _BaseClient("127.0.0.1:6555", timeout=-1)
+
+
+class TestForcedAdbTimeout:
+    """Test adb transport timeout limiting during connection setup"""
+
+    class FakeAdbDevice(adbutils.AdbDevice):
+        def __init__(self):
+            self.calls = []
+
+        def open_transport(self, command=None, timeout=None):
+            self.calls.append((command, timeout))
+            return "conn"
+
+    def test_caps_default_and_explicit_timeout(self):
+        dev = self.FakeAdbDevice()
+        with _limit_device_timeout(dev, 2):
+            assert dev.open_transport(command="shell:ls", timeout=600) == "conn"
+            dev.open_transport()
+        assert dev.calls == [("shell:ls", 2), (None, 2)]
+        assert "open_transport" not in dev.__dict__
+
+        dev.open_transport(timeout=600)
+        assert dev.calls[-1] == (None, 600)
+
+    def test_non_positive_timeout_fails_connection(self):
+        dev = self.FakeAdbDevice()
+        with pytest.raises(ConnectError):
+            with _limit_device_timeout(dev, 0):
+                pass
+
+
+class TestReconnectRetries:
+    def test_remote_device_retries_transient_adb_connect(self):
+        adb = Mock()
+        adb.device_list.return_value = []
+        device = Mock()
+        adb.device.return_value = device
+        adb.connect.side_effect = [adbutils.AdbTimeout("connect timed out"), "connected"]
+
+        with patch("adbutils.adb", adb), patch("uiautomator2.core.time.sleep"):
+            assert reconnect_device("127.0.0.1:6555", timeout=5) is device
+        assert adb.connect.call_count == 2
+        assert adb.connect.call_args_list[0] == (("127.0.0.1:6555",), {"timeout": 1.0})
+        assert adb.wait_for.call_args == (("127.0.0.1:6555",), {"timeout": 1.0})

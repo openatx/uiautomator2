@@ -14,6 +14,7 @@ import socket
 import stat
 import threading
 import time
+from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, Tuple, Union
@@ -49,6 +50,35 @@ def check_port(port: int) -> None:
 _RE_REMOTE_SERIAL = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
 
 
+@contextmanager
+def _limit_device_timeout(dev: adbutils.AdbDevice, timeout: Optional[float]):
+    """Bound every adb transport opened for ``dev`` by ``timeout`` seconds.
+
+    adbutils defaults to a 600 second socket timeout (and sync even passes
+    timeout=None, which means no timeout at all). A stale network transport can
+    therefore block connect() for ten minutes. Only the returned AdbDevice is
+    wrapped, and only for the duration of the connection setup.
+    """
+    if timeout is None or not isinstance(dev, adbutils.AdbDevice):
+        yield dev
+        return
+    if timeout <= 0:
+        raise ConnectError(f"connect timeout must be positive, got {timeout}")
+    limit = timeout
+    original_open_transport = dev.open_transport
+
+    def open_transport(command=None, timeout=None):
+        if timeout is None or timeout > limit:
+            timeout = limit
+        return original_open_transport(command=command, timeout=timeout)
+
+    dev.open_transport = open_transport  # type: ignore[method-assign]
+    try:
+        yield dev
+    finally:
+        dev.__dict__.pop("open_transport", None)
+
+
 def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
     """Return an AdbDevice that is reachable through the current adb server.
 
@@ -67,6 +97,8 @@ def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
     Raises:
         ConnectError: the device is not online within timeout
     """
+    if timeout < 0:
+        raise ValueError(f"timeout must be >= 0, got {timeout}")
     adb = adbutils.adb
     # an already listed device needs no extra adb round trip, this is also the
     # path _wait_for_device() took for a device that was online from the start
@@ -76,19 +108,21 @@ def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
 
     is_remote = _RE_REMOTE_SERIAL.match(serial) is not None
     deadline = time.time() + timeout
+    # a single adb round trip must not consume the whole reconnect budget
+    attempt_timeout = min(1.0, timeout)
     while time.time() < deadline:
         title = "device reconnecting" if is_remote else "wait-for-device"
         logger.debug("%s, time left(%.1fs)", title, deadline - time.time())
         if is_remote:
             try:
                 adb.disconnect(serial)
-                adb.connect(serial, timeout=1)
+                adb.connect(serial, timeout=attempt_timeout)
             except (adbutils.AdbError, adbutils.AdbTimeout) as e:
                 logger.debug("adb reconnect error: %s", str(e))
-                time.sleep(1.0)
+                time.sleep(min(1.0, max(0.0, deadline - time.time())))
                 continue
         try:
-            adb.wait_for(serial, timeout=1)
+            adb.wait_for(serial, timeout=attempt_timeout)
         except (adbutils.AdbError, adbutils.AdbTimeout):
             continue
         return adb.device(serial)
@@ -140,6 +174,10 @@ def launch_uiautomator(dev: adbutils.AdbDevice, port: int, apk_path: Optional[st
     command = f"CLASSPATH='{apk_path}' app_process / com.github.uiautomator2.Console -p {port}"
     logger.debug("launch uiautomator with cmd: %s", command)
     conn = dev.shell(command, stream=True)
+    # The stream stays open for the whole server lifetime, so it must not be
+    # closed by the short connect timeout while the process is idle.
+    if hasattr(conn, "conn"):
+        conn.conn.settimeout(None)
     process = MockAdbProcess(conn)
     return process
 
@@ -274,12 +312,14 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
     this is runs without atx-agent
     """
     _device_server_port: int
+    _connect_timeout: Optional[float] = None
     # One lock per (serial, port) pair so instances for the same device serialize
     # start/stop without blocking instances for other devices.
     _locks: ClassVar[Dict[Tuple[str, int], threading.Lock]] = {}
     _locks_guard: ClassVar[threading.Lock] = threading.Lock()
 
-    def __init__(self, dev: adbutils.AdbDevice, device_server_port: int = DEFAULT_SERVER_PORT) -> None:
+    def __init__(self, dev: adbutils.AdbDevice, device_server_port: int = DEFAULT_SERVER_PORT,
+                 timeout: Optional[float] = None) -> None:
         check_port(device_server_port)
         key = (dev.serial, device_server_port)
         with BasicUiautomatorServer._locks_guard:
@@ -290,6 +330,7 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
         self._process = None
         self._debug = False
         self._device_server_port = device_server_port
+        self._connect_timeout = timeout
         self._apk_path = get_apk_path()
         self.start_uiautomator()
         atexit.register(self.stop_uiautomator, wait=False)
@@ -310,16 +351,23 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             LaunchUiautomatorError: uiautomator2 server not ready
         """
         with self._lock:
-            try:
-                self._start_uiautomator()
-            except adbutils.AdbError as e:
-                # adb kill-server restarts the server without the device the
-                # AdbDevice was cached for, so the first sync/shell call fails.
-                # Reconnect once and retry instead of failing the whole call.
-                logger.debug("adb error, reconnecting device: %s", e)
-                self._clear_process()
-                self._dev = reconnect_device(self._dev.serial)
-                self._start_uiautomator()
+            with _limit_device_timeout(self._dev, self._connect_timeout):
+                try:
+                    self._start_uiautomator()
+                except (adbutils.AdbError, socket.timeout, TimeoutError) as e:
+                    # adb kill-server restarts the server without the device the
+                    # AdbDevice was cached for, so the first sync/shell call fails.
+                    # Reconnect once and retry instead of failing the whole call.
+                    logger.debug("adb error, reconnecting device: %s", e)
+                    self._clear_process()
+                    self._dev = self._reconnect_device()
+                    with _limit_device_timeout(self._dev, self._connect_timeout):
+                        self._start_uiautomator()
+
+    def _reconnect_device(self) -> adbutils.AdbDevice:
+        if self._connect_timeout is None:
+            return reconnect_device(self._dev.serial)
+        return reconnect_device(self._dev.serial, timeout=self._connect_timeout)
 
     def _start_uiautomator(self):
         self._setup_apk()

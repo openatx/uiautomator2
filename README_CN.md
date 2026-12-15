@@ -101,6 +101,14 @@ d = u2.connect('Q5S5T19611004599') # alias for u2.connect_usb('123456f')
 print(d.info)
 ```
 
+可以通过 `timeout`（秒，默认 `10`）指定连接超时，避免设备网络异常时一直等待。
+该超时同时限制等待设备和连接阶段的 adb 操作时间；远程设备的 `adb connect`
+会在超时时间内重试：
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 方法2: 序列号可以通过环境变量传递 `ANDROID_SERIAL`
 
 

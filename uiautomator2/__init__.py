@@ -1550,11 +1550,14 @@ class Session(Device):
         self.close()
 
 
-def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAULT_SERVER_PORT) -> Device:
+def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAULT_SERVER_PORT,
+            timeout: Optional[float] = None) -> Device:
     """
     Args:
         serial (str): Android device serialno or adb device instance
         port (int): uiautomator2 server port on device
+        timeout (float): seconds to wait for the device and bound adb operations
+            while connecting (default 10). Raise it for slow remote devices.
 
     Returns:
         Device
@@ -1565,17 +1568,21 @@ def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAUL
     Example:
         connect("10.0.0.1:5555")
         connect("cff1123ea")  # adb device serial number
+        connect("10.0.0.1:5555", timeout=30)
     """
     if not serial:
         serial = os.getenv("ANDROID_SERIAL")
-    return connect_usb(serial, port=port)
+    return connect_usb(serial, port=port, timeout=timeout)
 
 
-def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: int = DEFAULT_SERVER_PORT) -> Device:
+def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: int = DEFAULT_SERVER_PORT,
+                timeout: Optional[float] = None) -> Device:
     """
     Args:
         serial (str): android device serial or adb device instance
         port (int): uiautomator2 server port on device
+        timeout (float): seconds to wait for the device and bound adb operations
+            while connecting (default 10)
 
     Returns:
         Device
@@ -1585,4 +1592,4 @@ def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: in
     """
     if not serial:
         serial = adbutils.adb.device()
-    return Device(serial, port=port)
+    return Device(serial, port=port, timeout=timeout)
