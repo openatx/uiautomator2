@@ -17,12 +17,10 @@
 package androidx.test.uiautomator;
 
 import android.annotation.SuppressLint;
-import android.content.Context;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
@@ -102,9 +100,7 @@ public class UiObject2 implements Searchable {
         } else {
             mDisplayId = Display.DEFAULT_DISPLAY;
         }
-        Context uiContext = device.getUiContext(mDisplayId);
-        int densityDpi = uiContext.getResources().getConfiguration().densityDpi;
-        mDisplayDensity = (float) densityDpi / DisplayMetrics.DENSITY_DEFAULT;
+        mDisplayDensity = device.getDisplayDensity(mDisplayId);
     }
 
     @Nullable
