@@ -457,6 +457,28 @@ public interface AutomatorService {
     int[] getImeWindow(int displayId);
 
     /**
+     * Sets the IME policy of the specified display.
+     *
+     * Hiding the IME on a virtual display keeps the keyboard and its input
+     * focus off the default display. The policy is read back after the write,
+     * so the result is false when the platform refused it (older Android,
+     * vendor ROMs): the caller must not assume the keyboard stayed hidden.
+     *
+     * @param displayId target display ID, the default display is rejected
+     * @param policy 0 local, 1 fallback display, 2 hide
+     * @return true when the platform reports the requested policy afterwards
+     */
+    boolean setDisplayImePolicy(int displayId, int policy);
+
+    /**
+     * IME policy of the specified display.
+     *
+     * @param displayId target display ID
+     * @return 0 local, 1 fallback display, 2 hide, -1 when the platform has no readable policy
+     */
+    int getDisplayImePolicy(int displayId);
+
+    /**
      * This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.
      *
      * @throws RemoteException

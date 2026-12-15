@@ -770,6 +770,60 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
+     * Sets the IME policy of a display and verifies it with a read-back.
+     *
+     * Policy HIDE on a virtual display keeps the keyboard off the default
+     * display, which also keeps the single global IME client bound to the
+     * main screen instead of being stolen by the virtual display's input
+     * focus. The read-back is the only proof: some ROMs accept the call but
+     * ignore the value, and Android 11 only has shouldShowIme (no HIDE).
+     */
+    @Override
+    public boolean setDisplayImePolicy(int displayId, int policy) {
+        if (!DisplayImePolicy.isValid(policy)) {
+            Ln.w("Cannot set an unknown display IME policy " + policy
+                    + " on display " + displayId);
+            return false;
+        }
+        if (!DisplayImePolicy.isSettable(displayId)) {
+            Ln.w("The IME policy of the default display is fixed by the platform");
+            return false;
+        }
+        try {
+            // proxy.wrappers.ServiceManager, not the mirror one this file
+            // imports for the clipboard.
+            proxy.wrappers.WindowManager windowManager =
+                    new proxy.wrappers.ServiceManager().newWindowManager();
+            if (!windowManager.setDisplayImePolicy(displayId, policy)) {
+                return false;
+            }
+            int readBack = windowManager.getDisplayImePolicy(displayId);
+            if (!DisplayImePolicy.verify(policy, readBack)) {
+                Ln.w("Display " + displayId + " reports IME policy " + readBack
+                        + " after setting " + policy);
+                return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            // getService throws AssertionError when the window service is
+            // unavailable; the caller must hear false, not an RPC crash.
+            Ln.w("Cannot set the IME policy of display " + displayId, t);
+            return false;
+        }
+    }
+
+    @Override
+    public int getDisplayImePolicy(int displayId) {
+        try {
+            return new proxy.wrappers.ServiceManager().newWindowManager()
+                    .getDisplayImePolicy(displayId);
+        } catch (Throwable t) {
+            Ln.w("Cannot read the IME policy of display " + displayId, t);
+            return DisplayImePolicy.UNKNOWN;
+        }
+    }
+
+    /**
      * Uid for a directed key on {@code displayId}, or null when the key must
      * not be injected.
      *

@@ -370,6 +370,25 @@
       "example": [0]
     },
     {
+      "name": "setDisplayImePolicy",
+      "category": "uidevice",
+      "description": "Sets the IME policy of the specified display.",
+      "params": [
+        { "name": "displayId", "type": "int" },
+        { "name": "policy", "type": "int" }
+      ],
+      "example": [0, 0]
+    },
+    {
+      "name": "getDisplayImePolicy",
+      "category": "uidevice",
+      "description": "IME policy of the specified display.",
+      "params": [
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0]
+    },
+    {
       "name": "wakeUp",
       "category": "uidevice",
       "description": "This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.",
