@@ -644,6 +644,10 @@ def test_coordinate_operations_reject_invalid_display_id(d, fake, bad_display_id
         d.send_text("hi", display_id=bad_display_id)
     with pytest.raises(ValueError, match="display_id"):
         d.ime_window(display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_display_ime_policy(bad_display_id, u2.DISPLAY_IME_POLICY_HIDE)
+    with pytest.raises(ValueError, match="display_id"):
+        d.get_display_ime_policy(display_id=bad_display_id)
 
     assert fake.rpc_calls == before_calls
 
@@ -816,6 +820,50 @@ def test_ime_window_reports_keyboard_on_default_display_only(d, fake):
     assert fake.last_rpc("getImeWindow") == [5]
     assert d.display(5).ime_window() is None
     assert fake.last_rpc("getImeWindow") == [5]
+
+
+def test_set_display_ime_policy_hides_keyboard_on_virtual_display(d, fake):
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert fake.last_rpc("setDisplayImePolicy") == [5, 2]
+    # The read-back proves the mock accepted the policy, like the server
+    # verifies the write before answering.
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_HIDE
+    assert fake.last_rpc("getDisplayImePolicy") == [5]
+
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_LOCAL) is True
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_LOCAL
+
+
+def test_set_display_ime_policy_rejects_default_display_and_bad_policy(d, fake):
+    # The default display's policy is fixed by the platform, the server must
+    # refuse instead of hiding every keyboard on the physical screen.
+    assert d.set_display_ime_policy(0, u2.DISPLAY_IME_POLICY_HIDE) is False
+
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_display_ime_policy(-1, u2.DISPLAY_IME_POLICY_HIDE)
+    with pytest.raises(ValueError, match="display_id"):
+        d.get_display_ime_policy("2")
+    with pytest.raises(ValueError, match="display_id"):
+        d.display(-1).set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+
+
+def test_display_handle_ime_policy_targets_own_display(d, fake):
+    disp = d.display(5)
+    assert disp.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert fake.last_rpc("setDisplayImePolicy") == [5, 2]
+    assert disp.get_display_ime_policy() == u2.DISPLAY_IME_POLICY_HIDE
+    assert fake.last_rpc("getDisplayImePolicy") == [5]
+
+
+def test_display_ime_policy_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def setDisplayImePolicy(self, display_id, policy):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
 
 
 def test_keyevent_falls_back_to_shell_for_unknown_key_names(d, fake):
