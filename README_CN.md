@@ -571,6 +571,29 @@ Note: click, swipe, drag operations support percentage position values. Example:
     `sendText` RPC 的 u2.apk（旧 apk 会抛 `RPCUnknownError`）；返回 `False`
     时可能已经输入了前缀，重试前请先清空输入框。
 
+    根治办法是让这块屏从一开始就不允许输入法接入。虚拟屏设为
+    `DISPLAY_IME_POLICY_HIDE` 后键盘不会再弹出，全局 IME client 也不会被
+    虚拟屏抢走，主屏打字不再被打断：
+
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    返回 `True` 表示平台回读到了设置的策略：hide 需要 Android 12（API 31），
+    更低版本只有 `setShouldShowIme`（local/fallback，没有 hide），个别 ROM
+    会忽略设置，所以 `False` 时请继续用 `ime_window(0)` 验证键盘状态。
+    主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
+    不受影响，`send_keys` 走 `ACTION_SET_TEXT`，不需要键盘。
+
+    虚拟屏要做到完整的焦点隔离还差两个平台开关，它们属于建屏的一方（u2 不
+    负责建屏，scrcpy 的 `new_display=` 才是）：Android 14（API 34+）的
+    `OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED` 建屏 flag 阻止虚拟屏把自己变成
+    顶层焦点屏——这正是主屏 IME client 被解绑的原因；注入的触摸事件还应带上
+    `MotionEvent.FLAG_NO_FOCUS_CHANGE`，避免点击触发窗口/焦点切换。回读到
+    HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)`。
+
     副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
     第一个 `EditText`，不依赖全局 IME 的焦点；
     `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，

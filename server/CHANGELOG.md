@@ -1,5 +1,13 @@
 <a name=""></a>
 
+## 0.5.5
+
+* `setDisplayImePolicy` / `getDisplayImePolicy` jsonrpc methods: hide the IME
+  on a virtual display (Android 12+, `setShouldShowIme` fallback on 10/11) so
+  an EditText focused there no longer opens the keyboard on the default
+  display or steals the global IME client from the main screen. The write is
+  verified with a read-back; false means the platform refused it
+
 ## 0.5.3
 
 * fix `instance(n)` selecting every later match, so `d(className="...")[n].child(...)`
