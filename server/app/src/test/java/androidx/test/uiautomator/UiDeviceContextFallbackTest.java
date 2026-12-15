@@ -10,6 +10,7 @@ import androidx.annotation.RequiresApi;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 
 /**
@@ -43,13 +44,16 @@ public class UiDeviceContextFallbackTest {
     }
 
     private static class WorkingContext extends ContextWrapper {
+        Context child;
+
         WorkingContext() {
             super(null);
         }
 
         @Override
         public Context createWindowContext(Display display, int type, Bundle options) {
-            return this;
+            child = new ContextWrapper(null);
+            return child;
         }
     }
 
@@ -67,7 +71,9 @@ public class UiDeviceContextFallbackTest {
 
     @Test
     public void returnsCreatedWindowContextWhenAvailable() {
-        Context base = new WorkingContext();
-        assertSame(base, UiDevice.createWindowContextOrFallback(base, null));
+        WorkingContext base = new WorkingContext();
+        Context result = UiDevice.createWindowContextOrFallback(base, null);
+        assertSame(base.child, result);
+        assertNotSame(base, result);
     }
 }
