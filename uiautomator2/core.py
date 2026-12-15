@@ -6,27 +6,94 @@
 
 import atexit
 import datetime
-import hashlib
 import json
 import logging
 import os
+import re
+import socket
+import stat
 import threading
 import time
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, ClassVar, Dict, Optional, Tuple, Union
 
 import adbutils
-import requests
 
 from uiautomator2.abstract import AbstractUiautomatorServer
-from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, APKSignatureError, HTTPError, \
+from uiautomator2.exceptions import AccessibilityServiceAlreadyRegisteredError, ConnectError, HTTPError, \
     HTTPTimeoutError, LaunchUiAutomationError, RPCInvalidError, RPCStackOverflowError, RPCUnknownError, \
     UiAutomationNotConnectedError, UiObjectNotFoundError
 from uiautomator2.utils import with_package_resource
-from uiautomator2.version import __apk_version__
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_SERVER_PORT = 9008
+DEFAULT_APK_PATH = "/data/local/tmp/u2.apk"
+
+
+def get_apk_path() -> str:
+    """Path of u2.apk on the device, override with U2_APK_PATH.
+
+    Some devices ship risk-control software that scans /data/local/tmp, so the
+    package can be moved elsewhere.
+    """
+    return os.environ.get("U2_APK_PATH") or DEFAULT_APK_PATH
+
+
+def check_port(port: int) -> None:
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port must be 1-65535, got {port}")
+
+
+_RE_REMOTE_SERIAL = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
+
+
+def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
+    """Return an AdbDevice that is reachable through the current adb server.
+
+    `adb kill-server` restarts the server without the TCP devices it used to
+    know, so a cached AdbDevice fails on its next shell/sync call with
+    AdbError("device '...' not found"). Remote serials have to be connected
+    again, local ones only need to be waited for.
+
+    Args:
+        serial: device serialno, e.g. 127.0.0.1:6555 or an usb serial
+        timeout: seconds to wait for the device to come online
+
+    Returns:
+        adbutils.AdbDevice
+
+    Raises:
+        ConnectError: the device is not online within timeout
+    """
+    adb = adbutils.adb
+    # an already listed device needs no extra adb round trip, this is also the
+    # path _wait_for_device() took for a device that was online from the start
+    for d in adb.device_list():
+        if d.serial == serial:
+            return d
+
+    is_remote = _RE_REMOTE_SERIAL.match(serial) is not None
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        title = "device reconnecting" if is_remote else "wait-for-device"
+        logger.debug("%s, time left(%.1fs)", title, deadline - time.time())
+        if is_remote:
+            try:
+                adb.disconnect(serial)
+                adb.connect(serial, timeout=1)
+            except (adbutils.AdbError, adbutils.AdbTimeout) as e:
+                logger.debug("adb reconnect error: %s", str(e))
+                time.sleep(1.0)
+                continue
+        try:
+            adb.wait_for(serial, timeout=1)
+        except (adbutils.AdbError, adbutils.AdbTimeout):
+            continue
+        return adb.device(serial)
+    raise ConnectError(f"device {serial} not online")
+
 
 class MockAdbProcess:
     def __init__(self, conn: adbutils.AdbConnection) -> None:
@@ -65,9 +132,12 @@ class MockAdbProcess:
         self.wait()
 
 
-def launch_uiautomator(dev: adbutils.AdbDevice) -> MockAdbProcess:
+def launch_uiautomator(dev: adbutils.AdbDevice, port: int, apk_path: Optional[str] = None) -> MockAdbProcess:
     """Launch uiautomator2 server on device"""
-    command = "CLASSPATH=/data/local/tmp/u2.jar app_process / com.wetest.uia2.Main"
+    if not apk_path:
+        apk_path = get_apk_path()
+    # single quotes keep a custom path with spaces usable by the device shell
+    command = f"CLASSPATH='{apk_path}' app_process / com.github.uiautomator2.Console -p {port}"
     logger.debug("launch uiautomator with cmd: %s", command)
     conn = dev.shell(command, stream=True)
     process = MockAdbProcess(conn)
@@ -87,7 +157,7 @@ class HTTPResponse:
 
 
 class AdbHTTPConnection(HTTPConnection):
-    def __init__(self, device: adbutils.AdbDevice, port=9008):
+    def __init__(self, device: adbutils.AdbDevice, port: int):
         super().__init__("localhost", port)
         self.__device = device
         self.__port = port
@@ -97,6 +167,9 @@ class AdbHTTPConnection(HTTPConnection):
             self.sock = self.__device.create_connection(adbutils.Network.TCP, self.__port)
         except adbutils.AdbError as e:
             raise HTTPError(f"Unable to connect to uiautomator2 server: {e}") from e
+        # adbutils leaves its own long timeout on the socket, apply ours instead
+        if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+            self.sock.settimeout(self.timeout)
 
     def __enter__(self) -> HTTPConnection:
         return self
@@ -138,9 +211,7 @@ def _http_request(dev: adbutils.AdbDevice, device_port: int, method: str, path: 
             else:
                 conn.request(method, path, json.dumps(data), headers=headers)
             _response = conn.getresponse()
-            content = bytearray()
-            while chunk := _response.read(4096):
-                content.extend(chunk)
+            content = _response.read()
             if _response.status != 200:
                 raise HTTPError(f"HTTP request failed: {_response.status} {_response.reason}")
             response = HTTPResponse(content)
@@ -152,9 +223,9 @@ def _http_request(dev: adbutils.AdbDevice, device_port: int, method: str, path: 
             print(response.text.rstrip())
             print(f"<<< END timed_used = %.3f\n" % (end_time - start_time).total_seconds())
         return response
-    except requests.Timeout as e:
+    except (socket.timeout, TimeoutError) as e:
         raise HTTPTimeoutError(f"HTTP request timeout: {e}") from e
-    except requests.RequestException as e:
+    except (OSError, HTTPException) as e:
         raise HTTPError(f"HTTP request failed: {e}") from e
 
 
@@ -202,13 +273,24 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
     """ Simple uiautomator2 server client
     this is runs without atx-agent
     """
-    _lock = threading.Lock() # thread safe lock
-    
-    def __init__(self, dev: adbutils.AdbDevice, device_server_port: int = 9008) -> None:
+    _device_server_port: int
+    # One lock per (serial, port) pair so instances for the same device serialize
+    # start/stop without blocking instances for other devices.
+    _locks: ClassVar[Dict[Tuple[str, int], threading.Lock]] = {}
+    _locks_guard: ClassVar[threading.Lock] = threading.Lock()
+
+    def __init__(self, dev: adbutils.AdbDevice, device_server_port: int = DEFAULT_SERVER_PORT) -> None:
+        check_port(device_server_port)
+        key = (dev.serial, device_server_port)
+        with BasicUiautomatorServer._locks_guard:
+            if key not in BasicUiautomatorServer._locks:
+                BasicUiautomatorServer._locks[key] = threading.Lock()
+            self._lock = BasicUiautomatorServer._locks[key]
         self._dev = dev
         self._process = None
         self._debug = False
         self._device_server_port = device_server_port
+        self._apk_path = get_apk_path()
         self.start_uiautomator()
         atexit.register(self.stop_uiautomator, wait=False)
     
@@ -228,34 +310,71 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             LaunchUiautomatorError: uiautomator2 server not ready
         """
         with self._lock:
-            self._setup_jar()
-            if self._process:
-                if self._process.pool() is not None:
-                    self._process = None
-            if not self._check_alive():
-                self._process = launch_uiautomator(self._dev)
-                self._wait_ready()
+            try:
+                self._start_uiautomator()
+            except adbutils.AdbError as e:
+                # adb kill-server restarts the server without the device the
+                # AdbDevice was cached for, so the first sync/shell call fails.
+                # Reconnect once and retry instead of failing the whole call.
+                logger.debug("adb error, reconnecting device: %s", e)
+                self._clear_process()
+                self._dev = reconnect_device(self._dev.serial)
+                self._start_uiautomator()
+
+    def _start_uiautomator(self):
+        self._setup_apk()
+        if self._process:
+            if self._process.pool() is not None:
+                self._process = None
+        if not self._check_alive():
+            self._process = launch_uiautomator(self._dev, self._device_server_port, self._apk_path)
+            self._wait_ready()
+
+    def _clear_process(self):
+        """Drop the server process started over an adb connection that is gone"""
+        if not self._process:
+            return
+        try:
+            self._process.kill()
+        except Exception:
+            # the transport is already dead, a half closed connection must not
+            # hide the reconnect error
+            logger.debug("failed to kill stale uiautomator process", exc_info=True)
+        self._process = None
+
+    def _setup_apk(self):
+        target_path = self._apk_path
+        if self._dev.sync.stat(target_path).mode & stat.S_IFDIR:
+            # Some devices already have a directory at the apk path. adb push
+            # would then write <path>/u2.apk while size check and CLASSPATH
+            # still use the directory, so the server never starts.
+            logger.warning("%s is a directory on device, removing it", target_path)
+            self._dev.shell(["rm", "-rf", target_path])
+        with with_package_resource("assets/u2.apk") as apk_path:
+            if self._check_device_file_size(apk_path, target_path):
+                logger.debug("file u2.apk already pushed")
+            else:
+                # a custom U2_APK_PATH may point into a directory that does
+                # not exist yet
+                parent_dir = os.path.dirname(target_path)
+                if parent_dir:
+                    self._dev.shell(["mkdir", "-p", parent_dir])
+                logger.debug("push %s -> %s", apk_path, target_path)
+                self._dev.sync.push(apk_path, target_path, check=True)
 
     def _setup_jar(self):
-        with with_package_resource("assets/u2.jar") as jar_path:
-            target_path = "/data/local/tmp/u2.jar"
-            if self._check_device_file_hash(jar_path, target_path):
-                logger.debug("file u2.jar already pushed")
-            else:
-                logger.debug("push %s -> %s", jar_path, target_path)
-                self._dev.sync.push(jar_path, target_path, check=True)
+        """Deprecated, use _setup_apk instead """
+        self._setup_apk()
     
-    def _check_device_file_hash(self, local_file: Union[str, Path], remote_file: str) -> bool:
-        """ check if remote file hash is correct """
-        md5 = hashlib.md5()
-        with open(local_file, "rb") as f:
-            md5.update(f.read())
-        local_md5 = md5.hexdigest()
-        logger.debug("file %s md5: %s", os.path.basename(local_file), local_md5)
-        output = self._dev.shell(["toybox", "md5sum", remote_file])
-        if "toybox" in output and "not found" in output:
-            output = self._dev.shell(["md5", remote_file])
-        return local_md5 in output
+    def _check_device_file_size(self, local_file: Union[str, Path], remote_file: str) -> bool:
+        """ check whether remote file exists and has the same size as the local one """
+        local_size = os.path.getsize(local_file)
+        remote_info = self._dev.sync.stat(remote_file)
+        # adbutils returns mtime None when the file does not exist
+        if remote_info.mtime is None:
+            return False
+        logger.debug("file %s size: local=%d remote=%d", os.path.basename(local_file), local_size, remote_info.size)
+        return local_size == remote_info.size
 
     def _wait_ready(self, launch_timeout=30):
         """Wait until uiautomator2 server is ready"""
@@ -306,6 +425,11 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
                 if not self._check_alive():
                     return
                 time.sleep(.5)
+
+    def http_get(self, path: str, timeout: float = 10) -> HTTPResponse:
+        """GET a non-JSON-RPC endpoint, e.g. /screenshot/0 which returns a PNG"""
+        return _http_request(self._dev, self._device_server_port, "GET", path,
+                             timeout=timeout, print_request=self._debug)
 
     def jsonrpc_call(self, method: str, params: Any = None, timeout: float = 10) -> Any:
         """Send jsonrpc call to uiautomator2 server"""

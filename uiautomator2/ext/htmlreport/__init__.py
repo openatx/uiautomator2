@@ -8,7 +8,6 @@ import inspect
 import json
 import os
 import shutil
-import sys
 import time
 import types
 
@@ -155,10 +154,13 @@ class HTMLReport(object):
             self._record_screenshot((x, y))  # write image and record.json
             return obj.click.oldfunc(obj, x, y)
 
-        def _mock_long_click(obj, x, y, duration=None):
-            x, y = obj.pos_rel2abs(x, y)
+        def _mock_long_click(obj, x, y, duration=.5, display_id=0, use_swipe=False):
+            # Keep the real signature: callers such as _selector.py pass duration
+            # and display_id positionally, so *args/**kwargs silently dropped them.
+            x, y = obj.pos_rel2abs(x, y, display_id)
             self._record_screenshot((x, y))  # write image and record.json
-            return obj.long_click.oldfunc(obj, x, y, duration)
+            return obj.long_click.oldfunc(obj, x, y, duration, display_id=display_id,
+                                          use_swipe=use_swipe)
 
         self._patch_class_func(uiautomator2.Session, 'click', _mock_click)
         self._patch_class_func(uiautomator2.Session, 'long_click',

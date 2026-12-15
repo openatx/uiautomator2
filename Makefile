@@ -1,18 +1,23 @@
-.PHONY: build
+.PHONY: build server-apk server-jar
 
 format:
-	poetry run isort . -m HANGING_INDENT -l 120
+	uv run isort . -m HANGING_INDENT -l 120
 
 test:
-	poetry run pytest -v mobile_tests/
+	uv run pytest -v e2e_tests/
+
+# Device API tests against the in-process fake device (tests/mockdevice.py).
+# `make cov` also picks them up because they live under tests/.
+mocktest:
+	uv run pytest -v tests/test_mock_device.py
 
 covtest:
-	poetry run coverage run -m pytest -v demo_tests tests
-	poetry run coverage html --include 'uiautomator2/**'
+	uv run coverage run -m pytest -v demo_tests tests
+	uv run coverage html --include 'uiautomator2/**'
 
 
 cov:
-	poetry run pytest -v tests/ \
+	uv run pytest -v tests/ \
 			--cov-config=.coveragerc \
 			--cov uiautomator2 \
 			--cov-report xml \
@@ -23,15 +28,22 @@ cov:
 sync:
 	cd uiautomator2/assets; ./sync.sh; cd -
 
+# Build the device side server from server/ and drop it into assets/. Needs
+# JDK 17 and the Android SDK; `make sync` downloads the published apk instead.
+server-apk:
+	cd server && ./gradlew assembleDebug
+	cp server/app/build/outputs/apk/debug/app-debug.apk uiautomator2/assets/u2.apk
+
+# Historical name of the target, the artifact is an apk since server 0.5.0.
+server-jar: server-apk
+
 build:
-	poetry self add "poetry-dynamic-versioning[plugin]"
 	cd uiautomator2/assets; ./sync.sh; cd -
 	rm -fr dist
-	poetry build -vvv
+	uv build -vvv
 
 init:
 	if [ ! -f "ApiDemos-debug.apk" ]; then \
 		wget https://github.com/appium/appium/raw/master/packages/appium/sample-code/apps/ApiDemos-debug.apk; \
 	fi
-	poetry run python -m adbutils -i ./ApiDemos-debug.apk
-
+	uv run python -m adbutils -i ./ApiDemos-debug.apk

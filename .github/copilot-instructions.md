@@ -9,40 +9,47 @@ Always reference these instructions first and fallback to search or bash command
 ## Working Effectively
 
 ### Initial Setup
-- `pip install poetry` -- Install Poetry dependency manager
-- `poetry install` -- Install all dependencies in virtual environment. NEVER CANCEL: Takes 3-5 minutes. Set timeout to 8+ minutes.
-- Poetry will create a virtual environment in `.venv/` directory
+- `pip install uv` -- Install the uv dependency manager (or run `curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- `uv sync` -- Install all dependencies into the project virtual environment. NEVER CANCEL: The first run downloads dependencies and takes a few minutes. Set timeout to 8+ minutes.
+- uv creates a virtual environment in `.venv/` and keeps its lockfile as `uv.lock` (git-ignored)
 
 ### Build and Test Process
-- `poetry run pytest tests/ -v` -- Run unit tests (25 tests). Takes ~3 seconds. All tests should pass.
+- `uv run pytest tests/ -v` -- Run unit tests (25 tests). Takes ~3 seconds. All tests should pass.
 - `make cov` -- Run coverage tests. Takes ~3 seconds. Should show ~27% coverage.
 - `make format` -- Format code with isort. Takes ~1 second. ALWAYS run before committing.
-- `poetry build` -- Build distribution packages. Takes ~5 seconds. Creates wheel and sdist in `dist/`.
-- `poetry run uiautomator2 version` -- Check CLI functionality. Should output version number.
+- `uv build` -- Build distribution packages. Takes ~5 seconds. Creates wheel and sdist in `dist/`.
+- `uv run uiautomator2 version` -- Check CLI functionality. Should output version number.
 
 ### Asset Synchronization (Optional)
-- `make sync` -- Download required APK and JAR assets. FAILS due to network restrictions in sandboxed environment. This is EXPECTED and not required for development.
-- Asset sync downloads Android APK and u2.jar from external hosts which are blocked in this environment.
+- `make sync` -- Download required u2.apk asset. FAILS due to network restrictions in sandboxed environment. This is EXPECTED and not required for development.
+- Asset sync downloads u2.apk from external hosts which are blocked in this environment.
+- `make sync` keeps an existing `uiautomator2/assets/u2.apk` untouched, so a locally built apk is never replaced by a download.
+
+### Device Side Server (`server/`)
+- `server/` -- gradle project of the device side apk (jsonrpc server, Console entry point, AdbKeyboard IME), merged from the archived `openatx/android-uiautomator2-server-jar`.
+- `server/VERSION` -- device side version; `uiautomator2/version.py` `__u2_version__` must match it (`tests/test_version.py`).
+- `make server-apk` -- `server/gradlew assembleDebug` and copy the apk to `uiautomator2/assets/u2.apk`. Needs JDK 17 and the Android SDK; takes minutes and is not needed for Python changes.
+- `cd server && ./gradlew lint test assembleDebug` -- what `.github/workflows/server.yml` runs, and only when `server/**` changed.
 
 ### Commands That Will Fail (Expected)
 - `make test` -- Mobile tests require Android device via ADB. Will fail with "Can't find any android device/emulator" - this is EXPECTED.
-- `make build` -- Full build with poetry plugin. May fail due to system package conflicts. Use `poetry build` instead.
+- `make build` -- Full build: syncs the APK/JAR assets then runs `uv build`. Requires network for the asset sync; use `uv build` to build without re-syncing.
 - `make sync` -- Asset download fails due to network restrictions. Not required for core development.
 
 ## Validation Scenarios
 
 After making changes, ALWAYS run this validation sequence:
 
-1. **Unit Tests**: `poetry run pytest tests/ -v` -- Must pass all 25 tests
+1. **Unit Tests**: `uv run pytest tests/ -v` -- Must pass all 25 tests
 2. **Coverage**: `make cov` -- Should complete without errors
 3. **Formatting**: `make format` -- Always format before committing  
-4. **Build**: `poetry build` -- Must complete successfully
-5. **CLI Test**: `poetry run uiautomator2 --help` -- Should show help output
+4. **Build**: `uv build` -- Must complete successfully
+5. **CLI Test**: `uv run uiautomator2 --help` -- Should show help output
 
 ### Manual Testing Scenarios
-- Test version command: `poetry run uiautomator2 version`
-- Test CLI help: `poetry run uiautomator2 --help`
-- Verify core imports: `poetry run python -c "import uiautomator2; print('Import successful')"`
+- Test version command: `uv run uiautomator2 version`
+- Test CLI help: `uv run uiautomator2 --help`
+- Verify core imports: `uv run python -c "import uiautomator2; print('Import successful')"`
 
 ## Key Components and Structure
 
@@ -55,15 +62,16 @@ After making changes, ALWAYS run this validation sequence:
 
 ### Test Directories
 - `tests/` -- Unit tests (25 tests, no device required)
-- `mobile_tests/` -- Integration tests (30 tests, require Android device)
+- `e2e_tests/` -- Integration/e2e tests (30 tests, require Android device)
 - `demo_tests/` -- Example/demo tests
 
 ### Build Configuration
-- `pyproject.toml` -- Poetry configuration and dependencies
+- `pyproject.toml` -- PEP 621 metadata and dependencies, built with hatchling + uv-dynamic-versioning
 - `Makefile` -- Build automation (format, test, build, sync commands)
 - `.coveragerc` -- Coverage configuration
 
 ### Additional Components
+- `server/` -- device side Android project, built with gradle (see Device Side Server above)
 - `uibox/` -- Go component for Android binary tools (separate build system)
 
 ### Documentation
@@ -75,17 +83,17 @@ After making changes, ALWAYS run this validation sequence:
 ## Common Development Tasks
 
 ### Adding New Features
-1. Run existing tests to ensure baseline: `poetry run pytest tests/ -v`
+1. Run existing tests to ensure baseline: `uv run pytest tests/ -v`
 2. Implement changes in appropriate module under `uiautomator2/`
 3. Add unit tests in `tests/` directory
-4. Run tests: `poetry run pytest tests/ -v`
+4. Run tests: `uv run pytest tests/ -v`
 5. Format code: `make format`
 6. Check coverage: `make cov`
-7. Build to verify: `poetry build`
+7. Build to verify: `uv build`
 
 ### Debugging Issues
 - Enable debug logging: Use `-d` flag with CLI commands
-- Check import issues: `poetry run python -c "import uiautomator2"`
+- Check import issues: `uv run python -c "import uiautomator2"`
 - Device connection issues require actual Android device (expected to fail in this environment)
 
 ### Code Style
@@ -103,37 +111,37 @@ After making changes, ALWAYS run this validation sequence:
 **CAN DO:**
 - Unit testing (tests/ directory)
 - Code formatting and linting
-- Building with `poetry build`
+- Building with `uv build`
 - CLI testing and development
 - Core library development
 
 ## Time Expectations
 
-- **NEVER CANCEL**: Poetry install takes 3-5 minutes. Set timeout to 8+ minutes.
+- **NEVER CANCEL**: The first `uv sync` takes a few minutes. Set timeout to 8+ minutes.
 - Unit tests: ~2.5 seconds
 - Coverage tests: ~3.5 seconds  
 - Code formatting: ~0.5 seconds
-- Poetry build: ~3 seconds
+- uv build: ~3 seconds
 - Full validation sequence: ~12 seconds
 
 ## Key Commands Reference
 
 ```bash
 # Essential development workflow
-poetry install                    # Setup (3-5 min, NEVER CANCEL)
-poetry run pytest tests/ -v       # Unit tests (2.5s)
-make format                       # Format (0.5s) 
-make cov                          # Coverage (3.5s)
-poetry build                      # Build (3s)
+uv sync                       # Setup (first run a few minutes, NEVER CANCEL)
+uv run pytest tests/ -v       # Unit tests (2.5s)
+make format                   # Format (0.5s) 
+make cov                      # Coverage (3.5s)
+uv build                      # Build (3s)
 
 # CLI testing
-poetry run uiautomator2 version   # Version check
-poetry run uiautomator2 --help    # Help system
+uv run uiautomator2 version   # Version check
+uv run uiautomator2 --help    # Help system
 
 # Known failures (expected in sandboxed environment)
-make test                         # Requires Android device
-make sync                         # Network blocked
-make build                        # Dependency conflicts
+make test                     # Requires Android device
+make sync                     # Network blocked
+make build                    # Asset sync needs network
 ```
 
 Always validate changes with the full sequence: tests → format → coverage → build → CLI test.
@@ -143,8 +151,8 @@ Always validate changes with the full sequence: tests → format → coverage �
 **Every command in these instructions has been validated to work correctly.** If any command fails unexpectedly:
 
 1. First check that you're in the correct directory: `/path/to/uiautomator2`
-2. Ensure Poetry virtual environment is properly set up: `poetry install`
-3. Check for environment issues: `poetry run python -c "import uiautomator2; print('OK')"`
+2. Ensure the uv virtual environment is properly set up: `uv sync`
+3. Check for environment issues: `uv run python -c "import uiautomator2; print('OK')"`
 4. If problems persist, the issue may be with your environment or changes you've made
 
 Expected validation results:

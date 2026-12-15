@@ -10,24 +10,45 @@ import sys
 import threading
 import typing
 import warnings
-from typing import Iterable, List, Tuple, Union
+from typing import Tuple, Union
 
 from PIL import Image
 
 from uiautomator2._proto import Direction
-from uiautomator2.exceptions import SessionBrokenError, UiObjectNotFoundError
+from uiautomator2.exceptions import SessionBrokenError
+
+
+def _selector_has_instance(selector) -> bool:
+    """Whether the last selector level pins a specific instance.
+
+    Lives at module level to avoid a circular import with _selector; duck
+    typing keeps it usable with any Selector-like dict.
+    """
+    try:
+        children = selector.get("childOrSiblingSelector")
+    except AttributeError:
+        return False
+    if children:
+        return children[-1].get("instance") is not None
+    return selector.get("instance") is not None
 
 
 @contextlib.contextmanager
 def with_package_resource(filename: str) -> typing.Generator[pathlib.Path, None, None]:
     """
-    Context manager to access a package asset file using importlib.resources.
-    
+    Context manager to access a package asset file.
+
+    The package resource is tried first, so bundled and `pip` installs keep
+    using their own copy. A program shipped with the assets/ folder made by
+    `uiautomator2 copy-assets` is then served from the directory of the
+    executable (frozen builds) and of `sys.argv[0]` (`python <directory>`
+    uses the directory itself), and finally from the current directory.
+
     Args:
         filename (str): The name of the file to locate.
-    
+
     Yields:
-        str: The full path to the located file.
+        pathlib.Path: The full path to the located file.
     """
     try:
         from importlib.resources import as_file, files
@@ -41,10 +62,24 @@ def with_package_resource(filename: str) -> typing.Generator[pathlib.Path, None,
             return
     
     # check if binary folder contains
+    # A frozen program started by name through PATH has only that name in
+    # sys.argv[0], but the path of its executable in sys.executable.
+    frozen = getattr(sys, "frozen", False)
+    binary_dirs = []
+    if frozen and sys.executable:
+        binary_dirs.append(pathlib.Path(sys.executable).parent)
     binary_path = pathlib.Path(sys.argv[0])
-    if (binary_path / filename).exists():
-        yield binary_path / filename
-        return
+    # sys.argv[0] is a directory only for `python <directory>`. For a frozen
+    # program it is the executable, so a same-named directory in the current
+    # directory must not be mistaken for the program directory.
+    if binary_path.is_dir() and not frozen:
+        binary_dirs.append(binary_path)
+    else:
+        binary_dirs.append(binary_path.parent)
+    for binary_dir in binary_dirs:
+        if (binary_dir / filename).exists():
+            yield binary_dir / filename
+            return
     
     # check if running program directory contains
     if (pathlib.Path.cwd() / filename).exists():
@@ -59,49 +94,6 @@ def check_alive(fn):
     def inner(self, *args, **kwargs):
         if not self.running():
             raise SessionBrokenError(self._pkg_name)
-        return fn(self, *args, **kwargs)
-
-    return inner
-
-
-_cached_values = {}
-
-
-def cache_return(fn):
-    @functools.wraps(fn)
-    def inner(*args, **kwargs):
-        key = (fn, args, frozenset(kwargs.items()))
-        value = _cached_values.get(key)
-        if value is not None:
-            return value
-
-        _cached_values[key] = ret = fn(*args, **kwargs)
-        return ret
-
-    return inner
-
-
-def hooks_wrap(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        name = fn.__name__.lstrip('_')
-        self.server.hooks_apply("before", name, args, kwargs, None)
-        ret = fn(self, *args, **kwargs)
-        self.server.hooks_apply("after", name, args, kwargs, ret)
-
-    return inner
-
-
-# Will be removed in the future
-def wrap_wait_exists(fn):
-    @functools.wraps(fn)
-    def inner(self, *args, **kwargs):
-        timeout = kwargs.pop('timeout', self.wait_timeout)
-        if not self.wait(timeout=timeout):
-            raise UiObjectNotFoundError({
-                'code': -32002,
-                'message': self.selector.__str__()
-            })
         return fn(self, *args, **kwargs)
 
     return inner
@@ -122,8 +114,24 @@ class Exists(object):
     def __init__(self, uiobject):
         self.uiobject = uiobject
 
+    def _device_reports_instance(self) -> bool:
+        """True when the server's exist() can be trusted for this selector.
+
+        A flat selector is answered from a BySelector, and BySelector cannot
+        carry instance, so the device drops the instance and reports True for
+        every instance of a matching view (issue #1241). Selector chains go
+        through UiSelector, which applies the instance correctly.
+        """
+        return not _selector_has_instance(self.uiobject.selector)
+
     def __nonzero__(self):
         """Magic method for bool(self) python2 """
+        override = getattr(self.uiobject, "_exists_override", None)
+        if override is not None:
+            return override
+        if not self._device_reports_instance():
+            # count() takes the UiSelector path, so the instance applies there
+            return self.uiobject.count > 0
         return self.uiobject.jsonrpc.exist(self.uiobject.selector)
 
     def __bool__(self):
@@ -136,7 +144,9 @@ class Exists(object):
         Args:
             timeout (float): exists in seconds
         """
-        if timeout:
+        if timeout and getattr(self.uiobject, "_exists_override", None) is None:
+            # wait() runs waitForExists on the device, which takes the
+            # UiSelector path and honours the instance (issue #1241)
             return self.uiobject.wait(timeout=timeout)
         return bool(self)
 
@@ -227,7 +237,7 @@ def swipe_in_bounds(d: "uiautomator2.Device",
     elif direction == Direction.DOWN:
         _swipe(up, bottom)
     else:
-        raise ValueError("Unknown direction:", direction)
+        raise ValueError(f"Unknown direction: {direction!r}")
 
 
 def thread_safe_wrapper(fn: typing.Callable):

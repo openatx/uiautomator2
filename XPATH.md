@@ -59,7 +59,7 @@ def main():
     d.xpath('//android.widget.Button').xpath('//*[@text="Private FM"]')
     
     d.xpath('//*[@text="Private FM"]').parent() # Position to the parent element
-    d.xpath('//*[@text="Private FM"]').parent("@android:list") # Position to the parent element that meets the condition
+    d.xpath('//*[@text="Private FM"]').parent("@android:list") # Position to the nearest ancestor that meets the condition, None if no ancestor does
 
     # When using child, it is not recommended to use multiple condition XPath because it can be confusing
     d.xpath('@android:id/list').child('/android.widget.TextView').click()
@@ -134,6 +134,9 @@ d.xpath('@android:id/list').child('/android.widget.TextView').click()
 ((d.xpath("NFC") | d.xpath("@android:id/item")) & d.xpath("//android.widget.TextView")).get()
 ```
 
+The matches of `&` and `|` are returned in document order, the same as an xpath
+union (`a | b`), so `.get()` returns the first match on the page.
+
 ### Operations of `XMLElement`
 
 ```python
@@ -176,6 +179,7 @@ print(el.info)
  'scrollable': 'false',
  'longClickable': 'false',
  'password': 'false',
+ 'editable': 'false',
  'selected': 'false',
  'visibleToUser': 'true',
  'childCount': 0,

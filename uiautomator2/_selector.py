@@ -1,14 +1,18 @@
-import logging
 import time
 import warnings
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
-from retry import retry
 
 from uiautomator2._proto import SCROLL_STEPS
 from uiautomator2.exceptions import HTTPError, UiObjectNotFoundError
 from uiautomator2.utils import Exists, intersect
+
+# Stand-in for a failed optional scroll search. The text is very unlikely to
+# exist and the instance stays inside the Java int range the device expects, so
+# a UiObject built from it never matches a real node.
+_MISSING_TEXT = "__uiautomator2_not_found__"
+_MISSING_INSTANCE = 2**31 - 1
 
 
 class Selector(dict):
@@ -39,7 +43,10 @@ class Selector(dict):
         "resourceId": (0x200000, None),  # MASK_RESOURCEID,
         "resourceIdMatches": (0x400000, None),  # MASK_RESOURCEIDMATCHES,
         "index": (0x800000, 0),  # MASK_INDEX,
-        "instance": (0x01000000, 0)  # MASK_INSTANCE,
+        "instance": (0x01000000, 0),  # MASK_INSTANCE,
+        # Not a UiSelector field: the server uses it to search the hierarchy of
+        # a secondary display. Mask 0 keeps the UiSelector payload unchanged.
+        "displayId": (0, None),
     }
     __mask, __childOrSibling, __childOrSiblingSelector = "mask", "childOrSibling", "childOrSiblingSelector"
 
@@ -133,16 +140,109 @@ class Selector(dict):
         else:
             self['instance'] = i
 
+    def clear_instance(self):
+        # Remove the instance that update_instance would overwrite, so counting
+        # sees every match of the selector that is being indexed.
+        if self[self.__childOrSiblingSelector]:
+            target = self[self.__childOrSiblingSelector][-1]
+        else:
+            target = self
+        if 'instance' in target:
+            del target['instance']
+
+
+class _ActionProxy(object):
+    """Base for ``UiObject.fling``/``UiObject.scroll``.
+
+    Attribute access selects the dimension and the action, so
+    ``d(text="x").scroll.vert.toEnd()`` reads as one expression.
+    """
+
+    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd", "to")
+
+    def __init__(self, jsonrpc, selector):
+        self.jsonrpc = jsonrpc
+        self.selector = selector
+        self._vertical = True
+        self.action = 'forward'
+
+    def __getattr__(self, key):
+        if key in ["horizontal", "horiz", "horizental", "horizentally"]:
+            self._vertical = False
+            return self
+        if key in ['vert', 'vertically', 'vertical']:
+            self._vertical = True
+            return self
+        if key in self._ACTIONS:
+            self.action = key
+            return self
+        raise ValueError("invalid prop %s" % key)
+
+
+class _Fling(_ActionProxy):
+    _ACTIONS = ("forward", "backward", "toBeginning", "toEnd")
+
+    def __getattr__(self, key):
+        if key == "to":
+            raise ValueError("fling does not support 'to'; use scroll.to instead")
+        return super().__getattr__(key)
+
+    def __call__(self, max_swipes=500, **kwargs):
+        if self.action == "forward":
+            return self.jsonrpc.flingForward(self.selector, self._vertical)
+        elif self.action == "backward":
+            return self.jsonrpc.flingBackward(self.selector, self._vertical)
+        elif self.action == "toBeginning":
+            return self.jsonrpc.flingToBeginning(self.selector,
+                                                 self._vertical, max_swipes)
+        elif self.action == "toEnd":
+            return self.jsonrpc.flingToEnd(self.selector, self._vertical,
+                                           max_swipes)
+        else:
+            raise ValueError("unsupported fling action %r" % self.action)
+
+
+class _Scroll(_ActionProxy):
+    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
+        # More steps slows the swipe and prevents contents from being flung too far
+        if self.action in ["forward", "backward"]:
+            method = self.jsonrpc.scrollForward if self.action == "forward" else self.jsonrpc.scrollBackward
+            return method(self.selector, self._vertical, steps)
+        elif self.action == "toBeginning":
+            return self.jsonrpc.scrollToBeginning(self.selector,
+                                                  self._vertical, max_swipes,
+                                                  steps)
+        elif self.action == "toEnd":
+            return self.jsonrpc.scrollToEnd(self.selector, self._vertical,
+                                            max_swipes, steps)
+        elif self.action == "to":
+            return self.jsonrpc.scrollTo(self.selector, Selector(**kwargs),
+                                         self._vertical)
+
 
 class UiObject(object):
     def __init__(self, session, selector: Selector):
         self.session = session
         self.selector = selector
         self.jsonrpc = session.jsonrpc
+        # Set by an optional scroll search that already failed: .exists can
+        # answer without another lookup on the sentinel selector.
+        self._exists_override = None
 
     @property
     def wait_timeout(self):
         return self.session.wait_timeout
+
+    @property
+    def _display_id(self):
+        return self.selector.get("displayId")
+
+    def _session_call(self, name, *args, **kwargs):
+        # A selector can carry displayId while the session is the unscoped
+        # device, so coordinate actions need the same display as the lookup.
+        if self._display_id is not None:
+            kwargs["display_id"] = self._display_id
+        return getattr(self.session, name)(*args, **kwargs)
 
     @property
     def exists(self):
@@ -154,7 +254,13 @@ class UiObject(object):
         '''ui object info.'''
         return self.jsonrpc.objInfo(self.selector)
 
+    def info_list(self) -> List[Dict]:
+        '''all matched ui objects info list.'''
+        return self.jsonrpc.objInfoOfAllInstances(self.selector)
+
     def screenshot(self, display_id: Optional[int] = None) -> Image.Image:
+        if display_id is None:
+            display_id = self._display_id
         im = self.session.screenshot(display_id=display_id)
         return im.crop(self.bounds())
 
@@ -175,7 +281,7 @@ class UiObject(object):
         # self.jsonrpc.click(self.selector)
         self.must_wait(timeout=timeout)
         x, y = self.center(offset=offset)
-        self.session.click(x, y)
+        self._session_call("click", x, y)
 
     def bounds(self) -> Tuple[int, int, int, int]:
         """
@@ -231,18 +337,19 @@ class UiObject(object):
         except UiObjectNotFoundError:
             return False
 
-    def long_click(self, duration: float = 0.5, timeout=None):
+    def long_click(self, duration: float = 0.5, timeout=None, use_swipe: bool = False):
         """
         Args:
-            duration (float): seconds of pressed
+            duration (float): seconds of pressed (a lower bound when use_swipe=True)
             timeout (float): seconds wait element show up
+            use_swipe (bool): send a zero-length swipe instead of a timed click
         """
 
         # if info['longClickable'] and not duration:
         #     return self.jsonrpc.longClick(self.selector)
         self.must_wait(timeout=timeout)
         x, y = self.center()
-        return self.session.long_click(x, y, duration)
+        return self._session_call("long_click", x, y, duration, use_swipe=use_swipe)
 
     def drag_to(self, *args, **kwargs) -> bool:
         duration = kwargs.pop('duration', 0.5)
@@ -250,17 +357,22 @@ class UiObject(object):
         self.must_wait(timeout=timeout)
 
         steps = int(duration * 200)
+        display_id = self._display_id
         if len(args) >= 2 or "x" in kwargs or "y" in kwargs:
 
             def drag2xy(x, y):
-                x, y = self.session.pos_rel2abs(x,
-                                                y)  # convert percent position
+                x, y = self.session.pos_rel2abs(
+                    x, y, display_id=display_id)  # convert percent position
                 return self.jsonrpc.dragTo(self.selector, x, y, steps)
 
             return drag2xy(*args, **kwargs)
-        elif len(args) == 1 and isinstance(args[0], Selector):
-            return self.jsonrpc.dragTo(self.selector, args[0], steps)
-        return self.jsonrpc.dragTo(self.selector, Selector(*args, **kwargs), steps)
+        if len(args) == 1 and isinstance(args[0], Selector):
+            dest_selector = args[0].clone()
+        else:
+            dest_selector = Selector(*args, **kwargs)
+        if display_id is not None and "displayId" not in dest_selector:
+            dest_selector["displayId"] = display_id
+        return self.jsonrpc.dragTo(self.selector, dest_selector, steps)
 
     def swipe(self, direction, steps=10):
         """
@@ -283,13 +395,13 @@ class UiObject(object):
         lx, ly, rx, ry = bounds['left'], bounds['top'], bounds['right'], bounds['bottom'] # yapf: disable
         cx, cy = (lx + rx) // 2, (ly + ry) // 2
         if direction == 'up':
-            self.session.swipe(cx, cy, cx, ly, steps=steps)
+            self._session_call("swipe", cx, cy, cx, ly, steps=steps)
         elif direction == 'down':
-            self.session.swipe(cx, cy, cx, ry - 1, steps=steps)
+            self._session_call("swipe", cx, cy, cx, ry - 1, steps=steps)
         elif direction == 'left':
-            self.session.swipe(cx, cy, lx, cy, steps=steps)
+            self._session_call("swipe", cx, cy, lx, cy, steps=steps)
         elif direction == 'right':
-            self.session.swipe(cx, cy, rx - 1, cy, steps=steps)
+            self._session_call("swipe", cx, cy, rx - 1, cy, steps=steps)
 
         # return self.jsonrpc.swipe(self.selector, direction, percent, steps)
 
@@ -299,10 +411,10 @@ class UiObject(object):
         Usage:
         d().gesture(startPoint1, startPoint2, endPoint1, endPoint2, steps)
         '''
-        rel2abs = self.session.pos_rel2abs
+        display_id = self._display_id
 
         def point(x=0, y=0):
-            x, y = rel2abs(x, y)
+            x, y = self.session.pos_rel2abs(x, y, display_id=display_id)
             return {"x": x, "y": y}
 
         def ctp(pt):
@@ -322,7 +434,8 @@ class UiObject(object):
         Wait until UI Element exists or gone
 
         Args:
-            timeout (float): wait element timeout
+            timeout (float): wait element timeout. None uses the device
+                wait_timeout, 0 checks once without waiting
 
         Example:
             d(text="Clock").wait()
@@ -353,12 +466,14 @@ class UiObject(object):
     def wait_gone(self, timeout=None):
         """ wait until ui gone
         Args:
-            timeout (float): wait element gone timeout
+            timeout (float): wait element gone timeout. None uses the device
+                wait_timeout, 0 checks once without waiting
 
         Returns:
             bool if element gone
         """
-        timeout = timeout or self.wait_timeout
+        if timeout is None:
+            timeout = self.wait_timeout
         return self.wait(exists=False, timeout=timeout)
 
     def must_wait(self, exists=True, timeout=None):
@@ -382,6 +497,11 @@ class UiObject(object):
         self.must_wait(timeout=timeout)
         return self.jsonrpc.getText(self.selector)
 
+    @property
+    def text(self):
+        """Read the current element text using the default wait timeout."""
+        return self.get_text()
+
     def clear_text(self, timeout=None):
         self.must_wait(timeout=timeout)
         return self.set_text(None)
@@ -394,11 +514,24 @@ class UiObject(object):
 
     child_selector, from_parent = child, sibling
 
+    @classmethod
+    def _not_found(cls, session):
+        obj = cls(session,
+                  Selector(text=_MISSING_TEXT, instance=_MISSING_INSTANCE))
+        obj._exists_override = False
+        return obj
+
     def child_by_text(self, txt, **kwargs):
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
-            name = self.jsonrpc.childByText(self.selector, Selector(**kwargs),
-                                            txt, allow_scroll_search)
+            try:
+                name = self.jsonrpc.childByText(self.selector,
+                                                Selector(**kwargs), txt,
+                                                allow_scroll_search)
+            except UiObjectNotFoundError:
+                if not allow_scroll_search:
+                    raise
+                return self._not_found(self.session)
         else:
             name = self.jsonrpc.childByText(self.selector, Selector(**kwargs),
                                             txt)
@@ -408,9 +541,14 @@ class UiObject(object):
         # need test
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
-            name = self.jsonrpc.childByDescription(self.selector,
-                                                   Selector(**kwargs), txt,
-                                                   allow_scroll_search)
+            try:
+                name = self.jsonrpc.childByDescription(self.selector,
+                                                       Selector(**kwargs), txt,
+                                                       allow_scroll_search)
+            except UiObjectNotFoundError:
+                if not allow_scroll_search:
+                    raise
+                return self._not_found(self.session)
         else:
             name = self.jsonrpc.childByDescription(self.selector,
                                                    Selector(**kwargs), txt)
@@ -441,10 +579,11 @@ class UiObject(object):
             )
         selector = self.selector.clone()
         if instance < 0:
-            selector['instance'] = 0
-            del selector['instance']
+            selector.clear_instance()
             count = self.jsonrpc.count(selector)
-            assert instance + count >= 0
+            if instance + count < 0:
+                raise IndexError(
+                    f"index {instance} is out of range, {count} elements match")
             instance += count
 
         selector.update_instance(instance)
@@ -505,98 +644,33 @@ class UiObject(object):
 
     def __view_beside(self, onsideof, selector: Optional[Selector] = None, **kwargs):
         bounds = self.info["bounds"]
+        if "displayId" in self.selector:
+            kwargs.setdefault("displayId", self.selector["displayId"])
         min_dist, found = -1, None
-        for ui in UiObject(self.session, Selector(selector, **kwargs)):
-            dist = onsideof(bounds, ui.info["bounds"])
+        info_list = UiObject(self.session, Selector(selector, **kwargs)).info_list()
+        for index, info in enumerate(info_list):
+            dist = onsideof(bounds, info["bounds"])
             if dist >= 0 and (min_dist < 0 or dist < min_dist):
-                min_dist, found = dist, ui
+                ui_selector = Selector(selector, **kwargs)
+                ui_selector.update_instance(index)
+                min_dist, found = dist, UiObject(self.session, ui_selector)
         return found
 
     @property
     def fling(self):
         """
         Args:
-            dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
-            action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
+            dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
+            action (str): one of "forward", "backward", "toBeginning", "toEnd"
         """
-        jsonrpc = self.jsonrpc
-        selector = self.selector
-
-        class _Fling(object):
-            def __init__(self):
-                self._vertical = True
-                self.action = 'forward'
-
-            def __getattr__(self, key):
-                if key in ["horiz", "horizental", "horizentally"]:
-                    self._vertical = False
-                    return self
-                if key in ['vert', 'vertically', 'vertical']:
-                    self._vertical = True
-                    return self
-                if key in [
-                        "forward", "backward", "toBeginning", "toEnd", "to"
-                ]:
-                    self.action = key
-                    return self
-                raise ValueError("invalid prop %s" % key)
-
-            def __call__(self, max_swipes=500, **kwargs):
-                if self.action == "forward":
-                    return jsonrpc.flingForward(selector, self._vertical)
-                elif self.action == "backward":
-                    return jsonrpc.flingBackward(selector, self._vertical)
-                elif self.action == "toBeginning":
-                    return jsonrpc.flingToBeginning(selector, self._vertical,
-                                                    max_swipes)
-                elif self.action == "toEnd":
-                    return jsonrpc.flingToEnd(selector, self._vertical,
-                                              max_swipes)
-
-        return _Fling()
+        return _Fling(self.jsonrpc, self.selector)
 
     @property
     def scroll(self):
         """
         Args:
-            dimention (str): one of "vert", "vertically", "vertical", "horiz", "horizental", "horizentally"
+            dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
         """
-        selector = self.selector
-        jsonrpc = self.jsonrpc
+        return _Scroll(self.jsonrpc, self.selector)
 
-        class _Scroll(object):
-            def __init__(self):
-                self._vertical = True
-                self.action = 'forward'
-
-            def __getattr__(self, key):
-                if key in ["horiz", "horizental", "horizentally"]:
-                    self._vertical = False
-                    return self
-                if key in ['vert', 'vertically', 'vertical']:
-                    self._vertical = True
-                    return self
-                if key in [
-                        "forward", "backward", "toBeginning", "toEnd", "to"
-                ]:
-                    self.action = key
-                    return self
-                raise ValueError("invalid prop %s" % key)
-
-            def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
-                # More steps slows the swipe and prevents contents from being flung too far
-                if self.action in ["forward", "backward"]:
-                    method = jsonrpc.scrollForward if self.action == "forward" else jsonrpc.scrollBackward
-                    return method(selector, self._vertical, steps)
-                elif self.action == "toBeginning":
-                    return jsonrpc.scrollToBeginning(selector, self._vertical,
-                                                     max_swipes, steps)
-                elif self.action == "toEnd":
-                    return jsonrpc.scrollToEnd(selector, self._vertical,
-                                               max_swipes, steps)
-                elif self.action == "to":
-                    return jsonrpc.scrollTo(selector, Selector(**kwargs),
-                                            self._vertical)
-
-        return _Scroll()
