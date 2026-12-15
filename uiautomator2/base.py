@@ -34,8 +34,8 @@ class _BaseClient(BasicUiautomatorServer):
         check_port(port)
         if timeout is None:
             timeout = 10
-        if timeout < 0:
-            raise ValueError(f"timeout must be >= 0, got {timeout}")
+        if timeout <= 0:
+            raise ValueError(f"timeout must be > 0, got {timeout}")
         if isinstance(serial, adbutils.AdbDevice):
             self.__serial = serial.serial
             self._dev = serial

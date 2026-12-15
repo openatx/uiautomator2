@@ -50,36 +50,58 @@ def check_port(port: int) -> None:
 _RE_REMOTE_SERIAL = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$")
 
 
+class _TimeoutMixin:
+    """Cap adb socket timeouts on a private copy of an AdbDevice."""
+
+    _timeout_limit = 0.0
+
+    def _bound_timeout(self, timeout: Optional[float]) -> float:
+        if timeout is None or timeout > self._timeout_limit:
+            return self._timeout_limit
+        return timeout
+
+    def open_transport(self, command=None, timeout=None):
+        return super().open_transport(command=command, timeout=self._bound_timeout(timeout))
+
+    def shell(self, cmdargs, stream=False, timeout=None, encoding="utf-8", rstrip=True):
+        return super().shell(
+            cmdargs, stream=stream, timeout=self._bound_timeout(timeout),
+            encoding=encoding, rstrip=rstrip)
+
+    def shell2(self, cmdargs, timeout=None, encoding="utf-8", rstrip=False, v2=False):
+        return super().shell2(
+            cmdargs, timeout=self._bound_timeout(timeout), encoding=encoding,
+            rstrip=rstrip, v2=v2)
+
+
+def _limited_device_type(base):
+    if issubclass(base, _TimeoutMixin):
+        return base
+    return type("_Limited{}".format(base.__name__), (_TimeoutMixin, base), {})
+
+
 @contextmanager
 def _limit_device_timeout(dev: adbutils.AdbDevice, timeout: Optional[float]):
-    """Bound every adb transport opened for ``dev`` by ``timeout`` seconds.
+    """Return a device copy that bounds every adb socket timeout by ``timeout``.
 
     adbutils defaults to a 600 second socket timeout (and sync even passes
-    timeout=None, which means no timeout at all). A stale network transport can
-    therefore block connect() for ten minutes. Only the returned AdbDevice is
-    wrapped, and only for the duration of the connection setup.
+    timeout=None, which means no timeout at all), while shell() sets the
+    timeout again after opening the transport. A stale network transport can
+    therefore block connect() for ten minutes. The original AdbDevice is left
+    untouched so concurrent users keep their own timeouts.
     """
     if timeout is None or not isinstance(dev, adbutils.AdbDevice):
         yield dev
         return
     if timeout <= 0:
-        raise ConnectError(f"connect timeout must be positive, got {timeout}")
-    limit = timeout
-    original_open_transport = dev.open_transport
-
-    def open_transport(command=None, timeout=None):
-        if timeout is None or timeout > limit:
-            timeout = limit
-        return original_open_transport(command=command, timeout=timeout)
-
-    dev.open_transport = open_transport  # type: ignore[method-assign]
-    try:
-        yield dev
-    finally:
-        dev.__dict__.pop("open_transport", None)
+        raise ValueError(f"timeout must be > 0, got {timeout}")
+    limited = object.__new__(_limited_device_type(type(dev)))
+    limited.__dict__.update(dev.__dict__)
+    limited._timeout_limit = timeout
+    yield limited
 
 
-def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
+def reconnect_device(serial: str, timeout: float = 10, force: bool = False) -> adbutils.AdbDevice:
     """Return an AdbDevice that is reachable through the current adb server.
 
     `adb kill-server` restarts the server without the TCP devices it used to
@@ -90,6 +112,8 @@ def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
     Args:
         serial: device serialno, e.g. 127.0.0.1:6555 or an usb serial
         timeout: seconds to wait for the device to come online
+        force: skip the "already listed" shortcut and reconnect a remote serial,
+            even if adb still reports it as online
 
     Returns:
         adbutils.AdbDevice
@@ -102,9 +126,10 @@ def reconnect_device(serial: str, timeout: float = 10) -> adbutils.AdbDevice:
     adb = adbutils.adb
     # an already listed device needs no extra adb round trip, this is also the
     # path _wait_for_device() took for a device that was online from the start
-    for d in adb.device_list():
-        if d.serial == serial:
-            return d
+    if not force:
+        for d in adb.device_list():
+            if d.serial == serial:
+                return d
 
     is_remote = _RE_REMOTE_SERIAL.match(serial) is not None
     deadline = time.time() + timeout
@@ -351,32 +376,36 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             LaunchUiautomatorError: uiautomator2 server not ready
         """
         with self._lock:
-            with _limit_device_timeout(self._dev, self._connect_timeout):
+            with _limit_device_timeout(self._dev, self._connect_timeout) as dev:
                 try:
-                    self._start_uiautomator()
+                    self._start_uiautomator(dev)
                 except (adbutils.AdbError, socket.timeout, TimeoutError) as e:
                     # adb kill-server restarts the server without the device the
                     # AdbDevice was cached for, so the first sync/shell call fails.
                     # Reconnect once and retry instead of failing the whole call.
                     logger.debug("adb error, reconnecting device: %s", e)
                     self._clear_process()
-                    self._dev = self._reconnect_device()
-                    with _limit_device_timeout(self._dev, self._connect_timeout):
-                        self._start_uiautomator()
+                    self._dev = self._reconnect_device(force=True)
+                    with _limit_device_timeout(self._dev, self._connect_timeout) as dev:
+                        self._start_uiautomator(dev)
 
-    def _reconnect_device(self) -> adbutils.AdbDevice:
+    def _reconnect_device(self, force: bool = False) -> adbutils.AdbDevice:
         if self._connect_timeout is None:
             return reconnect_device(self._dev.serial)
+        if force:
+            return reconnect_device(self._dev.serial, timeout=self._connect_timeout, force=True)
         return reconnect_device(self._dev.serial, timeout=self._connect_timeout)
 
-    def _start_uiautomator(self):
-        self._setup_apk()
+    def _start_uiautomator(self, dev: Optional[adbutils.AdbDevice] = None):
+        if dev is None:
+            dev = self._dev
+        self._setup_apk(dev)
         if self._process:
             if self._process.pool() is not None:
                 self._process = None
-        if not self._check_alive():
-            self._process = launch_uiautomator(self._dev, self._device_server_port, self._apk_path)
-            self._wait_ready()
+        if not self._check_alive(dev):
+            self._process = launch_uiautomator(dev, self._device_server_port, self._apk_path)
+            self._wait_ready(dev=dev)
 
     def _clear_process(self):
         """Drop the server process started over an adb connection that is gone"""
@@ -390,45 +419,50 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             logger.debug("failed to kill stale uiautomator process", exc_info=True)
         self._process = None
 
-    def _setup_apk(self):
+    def _setup_apk(self, dev: Optional[adbutils.AdbDevice] = None):
+        if dev is None:
+            dev = self._dev
         target_path = self._apk_path
-        if self._dev.sync.stat(target_path).mode & stat.S_IFDIR:
+        if dev.sync.stat(target_path).mode & stat.S_IFDIR:
             # Some devices already have a directory at the apk path. adb push
             # would then write <path>/u2.apk while size check and CLASSPATH
             # still use the directory, so the server never starts.
             logger.warning("%s is a directory on device, removing it", target_path)
-            self._dev.shell(["rm", "-rf", target_path])
+            dev.shell(["rm", "-rf", target_path])
         with with_package_resource("assets/u2.apk") as apk_path:
-            if self._check_device_file_size(apk_path, target_path):
+            if self._check_device_file_size(apk_path, target_path, dev=dev):
                 logger.debug("file u2.apk already pushed")
             else:
                 # a custom U2_APK_PATH may point into a directory that does
                 # not exist yet
                 parent_dir = os.path.dirname(target_path)
                 if parent_dir:
-                    self._dev.shell(["mkdir", "-p", parent_dir])
+                    dev.shell(["mkdir", "-p", parent_dir])
                 logger.debug("push %s -> %s", apk_path, target_path)
-                self._dev.sync.push(apk_path, target_path, check=True)
+                dev.sync.push(apk_path, target_path, check=True)
 
     def _setup_jar(self):
         """Deprecated, use _setup_apk instead """
         self._setup_apk()
     
-    def _check_device_file_size(self, local_file: Union[str, Path], remote_file: str) -> bool:
+    def _check_device_file_size(self, local_file: Union[str, Path], remote_file: str,
+                                dev: Optional[adbutils.AdbDevice] = None) -> bool:
         """ check whether remote file exists and has the same size as the local one """
+        if dev is None:
+            dev = self._dev
         local_size = os.path.getsize(local_file)
-        remote_info = self._dev.sync.stat(remote_file)
+        remote_info = dev.sync.stat(remote_file)
         # adbutils returns mtime None when the file does not exist
         if remote_info.mtime is None:
             return False
         logger.debug("file %s size: local=%d remote=%d", os.path.basename(local_file), local_size, remote_info.size)
         return local_size == remote_info.size
 
-    def _wait_ready(self, launch_timeout=30):
+    def _wait_ready(self, launch_timeout=30, dev: Optional[adbutils.AdbDevice] = None):
         """Wait until uiautomator2 server is ready"""
-        self._wait_app_process_ready(launch_timeout)
+        self._wait_app_process_ready(launch_timeout, dev=dev)
     
-    def _wait_app_process_ready(self, timeout: float):
+    def _wait_app_process_ready(self, timeout: float, dev: Optional[adbutils.AdbDevice] = None):
         """
         ERROR1:
             [server] INFO: [UiAutomator2Server] Starting Server
@@ -449,14 +483,14 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
                 raise AccessibilityServiceAlreadyRegisteredError(output)
             if self._process.pool() is not None:
                 raise LaunchUiAutomationError("server quit unexpectly", output_buffer)
-            if self._check_alive():
+            if self._check_alive(dev):
                 return
             time.sleep(.5)
         raise LaunchUiAutomationError("server not ready", output_buffer)
 
-    def _check_alive(self) -> bool:
+    def _check_alive(self, dev: Optional[adbutils.AdbDevice] = None) -> bool:
         try:
-            response = _http_request(self._dev, self._device_server_port, "GET", "/ping")
+            response = _http_request(dev or self._dev, self._device_server_port, "GET", "/ping")
             return response.content == b"pong"
         except (HTTPError, ConnectionError):
             return False
