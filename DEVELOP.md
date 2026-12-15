@@ -50,7 +50,10 @@ Rules that keep releases sane:
   `tests/test_version.py` fails otherwise. It is what tells the client whether
   the installed IME apk is current.
 - `.github/workflows/server.yml` runs `lint`, `test` and `assembleDebug` but only
-  when `server/**` changes, so ordinary pull requests stay fast.
+  when `server/**` changes, so ordinary pull requests stay fast. It also fails
+  when `server/` changed without bumping `server/VERSION` (and syncing
+  `uiautomator2/version.py`), so the release workflow does not find out at tag
+  time.
 - `.github/workflows/release.yml` compares `server/` between the previous tag and
   HEAD. When it changed, it builds the apk, fails if `server/VERSION` was not
   bumped, and uploads it to the `u2-<VERSION>` release; otherwise it downloads the
