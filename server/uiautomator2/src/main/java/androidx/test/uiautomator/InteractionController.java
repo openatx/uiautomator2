@@ -67,6 +67,10 @@ class InteractionController {
 
     // Inserted after each motion event injection.
     private static final int MOTION_EVENT_INJECTION_DELAY_MILLIS = 5;
+    // MotionEvent.FLAG_NO_FOCUS_CHANGE: an ACTION_DOWN directed at an
+    // unfocused window on a secondary display must not move focus there (and
+    // away from the main display's IME client).
+    private static final int FLAG_NO_FOCUS_CHANGE = 0x40;
 
     InteractionController(UiDevice device) {
         mDevice = device;
@@ -830,7 +834,8 @@ class InteractionController {
             Log.e(TAG, "Invalid display ID: " + displayId);
             return false;
         }
-        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y);
+        int flags = displayId != Display.DEFAULT_DISPLAY ? FLAG_NO_FOCUS_CHANGE : 0;
+        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y, flags);
         if (displayId != Display.DEFAULT_DISPLAY) {
             if (!applyDisplayId(event, displayId)) {
                 if (event != null) {
@@ -842,8 +847,9 @@ class InteractionController {
         return injectEventSync(event);
     }
 
-    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-        return getMotionEvent(downTime, eventTime, action, x, y);
+    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+            int flags) {
+        return getMotionEvent(downTime, eventTime, action, x, y, flags);
     }
 
     boolean applyDisplayId(MotionEvent event, int displayId) {
@@ -856,7 +862,7 @@ class InteractionController {
 
     /** Helper function to obtain a MotionEvent. */
     private static MotionEvent getMotionEvent(long downTime, long eventTime, int action,
-            float x, float y) {
+            float x, float y, int flags) {
 
         PointerProperties properties = new PointerProperties();
         properties.id = 0;
@@ -870,7 +876,7 @@ class InteractionController {
 
         return MotionEvent.obtain(downTime, eventTime, action, 1,
                 new PointerProperties[] { properties }, new PointerCoords[] { coords },
-                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags);
     }
 
     UiAutomation getUiAutomation() {

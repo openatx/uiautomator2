@@ -785,14 +785,14 @@ def test_display_handle_keys_and_text(d, fake):
 
     # Keys are injected by the server so they can be targeted at the display's
     # top task, not routed through the main screen's input focus.
-    disp.keyevent("back")
+    assert disp.keyevent("back") is True
     assert fake.last_rpc("pressKey") == ["back", 5]
-    disp.keyevent(4)
+    assert disp.keyevent(4) is True
     assert fake.last_rpc("pressKeyCode") == [4, 0, 5]
 
-    disp.long_press("back")
+    assert disp.long_press("back") is True
     assert fake.last_rpc("longPressKey") == ["back", 5]
-    disp.long_press(4)
+    assert disp.long_press(4) is True
     assert fake.last_rpc("longPressKeyCode") == [4, 5]
 
     disp.send_keys("hello")
@@ -866,42 +866,145 @@ def test_display_ime_policy_reports_old_apk(d, monkeypatch):
         d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
 
 
-def test_keyevent_falls_back_to_shell_for_unknown_key_names(d, fake):
+def test_failed_directed_keys_return_false_without_shell_fallback(d, fake, monkeypatch):
     class RecordingRPC:
-        def __init__(self, result):
-            self.result = result
+        def __init__(self):
             self.calls = []
 
         def pressKey(self, key, display_id):
-            self.calls.append((key, display_id))
-            return self.result
+            self.calls.append(("pressKey", key, display_id))
+            return False
 
-    disp = d.display(5)
-    rpc = RecordingRPC(False)
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: rpc))
-    try:
-        disp.keyevent("wakeup")
-    finally:
-        monkeypatch.undo()
-    assert rpc.calls == [("wakeup", 5)]
-    assert ["input", "-d", "5", "keyevent", "WAKEUP"] in fake.shell_calls
+        def pressKeyCode(self, key, meta, display_id):
+            self.calls.append(("pressKeyCode", key, meta, display_id))
+            return False
 
-
-def test_long_press_falls_back_to_shell_on_old_apk(d, fake):
-    class OldRPC:
         def longPressKey(self, key, display_id):
-            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
-        longPressKeyCode = longPressKey
+            self.calls.append(("longPressKey", key, display_id))
+            return False
 
+        def longPressKeyCode(self, key, display_id):
+            self.calls.append(("longPressKeyCode", key, display_id))
+            return False
+
+    rpc = RecordingRPC()
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: rpc))
     disp = d.display(5)
-    monkeypatch = pytest.MonkeyPatch()
+    assert disp.press("back") is False
+    assert disp.press(4) is False
+    assert disp.keyevent("wakeup") is False
+    assert disp.keyevent(4) is False
+    assert disp.long_press("back") is False
+    assert disp.long_press(4) is False
+    assert rpc.calls == [
+        ("pressKey", "back", 5),
+        ("pressKeyCode", 4, 0, 5),
+        ("pressKey", "wakeup", 5),
+        ("pressKeyCode", 4, 0, 5),
+        ("longPressKey", "back", 5),
+        ("longPressKeyCode", 4, 5),
+    ]
+    # input -d follows the global input focus and can reach the main IME.
+    assert not any(
+        call and call[0] == "input" and "-d" in call for call in fake.shell_calls
+    )
+
+
+def test_directed_keys_on_old_apk_raise_upgrade_error_without_shell_fallback(
+        d, fake, monkeypatch):
+    class OldRPC:
+        def pressKey(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def pressKeyCode(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def longPressKey(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def longPressKeyCode(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
-    try:
-        disp.long_press("back")
-    finally:
-        monkeypatch.undo()
-    assert ["input", "-d", "5", "keyevent", "--longpress", "BACK"] in fake.shell_calls
+    disp = d.display(5)
+    for call in (
+        lambda: disp.press("back"),
+        lambda: disp.press(4),
+        lambda: disp.keyevent("back"),
+        lambda: disp.keyevent(4),
+        lambda: disp.long_press("back"),
+        lambda: disp.long_press(4),
+    ):
+        with pytest.raises(RPCUnknownError, match="upgrade"):
+            call()
+    assert not any(
+        call and call[0] == "input" and "-d" in call for call in fake.shell_calls
+    )
+
+
+def test_get_display_flags_and_focus_isolation(d, fake):
+    isolated = (u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+                | u2.DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED)
+    assert d.display(5).get_display_flags() == isolated
+    assert fake.last_rpc("getDisplayFlags") == [5]
+    assert d.display(5).is_display_focus_isolated() is True
+    assert d.is_display_focus_isolated(5) is True
+
+    # OWN_FOCUS without STEAL_TOP_FOCUS_DISABLED is the state that makes a
+    # virtual display steal the main screen's IME focus when its app starts.
+    fake.display_flags[5] = u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+    assert d.display(5).get_display_flags() == (
+        u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS)
+    assert d.display(5).is_display_focus_isolated() is False
+
+    # Unknown display or unavailable flags report -1 and are not isolated.
+    assert d.get_display_flags(99) == -1
+    assert d.is_display_focus_isolated(99) is False
+
+    for bad_display_id in (-1, True, "5", 1.5):
+        with pytest.raises(ValueError, match="display_id"):
+            d.get_display_flags(bad_display_id)
+        with pytest.raises(ValueError, match="display_id"):
+            d.is_display_focus_isolated(bad_display_id)
+
+
+def test_set_display_ime_policy_warns_when_display_is_not_focus_isolated(d, fake):
+    fake.display_flags[5] = u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+    with pytest.warns(UserWarning, match="FLAG_STEAL_TOP_FOCUS_DISABLED"):
+        assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    # The policy itself was still applied and acknowledged.
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_HIDE
+
+
+def test_set_display_ime_policy_does_not_warn_when_display_is_focus_isolated(d, fake):
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert caught == []
+
+
+def test_set_display_ime_policy_tolerates_old_apk_without_get_display_flags(
+        d, monkeypatch):
+    class OlderRPC:
+        def setDisplayImePolicy(self, display_id, policy):
+            return True
+
+        def getDisplayFlags(self, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OlderRPC()))
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+
+
+def test_get_display_flags_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def getDisplayFlags(self, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.get_display_flags(5)
 
 
 def test_display_send_keys_falls_back_to_editable_node(d, fake):

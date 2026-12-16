@@ -36,6 +36,15 @@
       "example": []
     },
     {
+      "name": "getDisplayFlags",
+      "category": "uidevice",
+      "description": "Raw Display.getFlags() bitmask of the specified display, or -1 when unavailable.",
+      "params": [
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0]
+    },
+    {
       "name": "click",
       "category": "uidevice",
       "description": "Perform a click at arbitrary coordinates specified by the user.",

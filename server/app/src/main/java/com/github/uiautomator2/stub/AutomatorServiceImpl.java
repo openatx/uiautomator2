@@ -207,6 +207,34 @@ public class AutomatorServiceImpl implements AutomatorService {
         return displays.toArray(new DisplayInfo[0]);
     }
 
+    /**
+     * Raw {@code Display.getFlags()} bitmask of one display.
+     *
+     * The flags that isolate a virtual display's focus are hidden API
+     * constants, so the value is read reflectively and passed through; the
+     * caller compares it with the documented bits. -1 means the display is
+     * unknown or the platform refused to report its flags.
+     */
+    @Override
+    public int getDisplayFlags(int displayId) {
+        try {
+            DisplayManager displayManager = (DisplayManager) mInstrumentation.getContext()
+                    .getSystemService(Context.DISPLAY_SERVICE);
+            if (displayManager == null) {
+                return -1;
+            }
+            Display display = displayManager.getDisplay(displayId);
+            if (display == null) {
+                return -1;
+            }
+            Method getFlags = Display.class.getMethod("getFlags");
+            return (int) getFlags.invoke(display);
+        } catch (Throwable t) {
+            Ln.w("Cannot read the flags of display " + displayId, t);
+            return -1;
+        }
+    }
+
     @Override
     public String getLastToast() {
         return lastToastMessage;
@@ -802,6 +830,14 @@ public class AutomatorServiceImpl implements AutomatorService {
                 Ln.w("Display " + displayId + " reports IME policy " + readBack
                         + " after setting " + policy);
                 return false;
+            }
+            int flags = getDisplayFlags(displayId);
+            if (flags >= 0 && !DisplayFocusIsolation.isIsolated(flags)) {
+                Ln.w("Display " + displayId + " is not focus-isolated (flags 0x"
+                        + Integer.toHexString(flags) + "); the IME policy does not "
+                        + "stop the display from stealing input focus when an app "
+                        + "starts on it. Recreate it with FLAG_TRUSTED | "
+                        + "FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED (Android 14+)");
             }
             return true;
         } catch (Throwable t) {

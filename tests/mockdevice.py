@@ -351,6 +351,12 @@ class MockAdbDevice(AdbDevice):
         # IME policy per display, default FALLBACK_DISPLAY: the platform puts
         # a secondary display's keyboard on the default display.
         self.display_ime_policies: Dict[int, int] = {}
+        # Display.getFlags() per display. A display is focus-isolated only
+        # with TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED (1 << 7 | 1 << 11
+        # | 1 << 12); display 5 mirrors one that has them all.
+        self.display_flags: Dict[int, int] = {
+            5: (1 << 7) | (1 << 11) | (1 << 12),
+        }
         self.shell_calls: List[List[str]] = []
         self.rpc_calls: List[Tuple[str, Any]] = []
         self.broadcasts: List[Tuple[str, Dict[str, str]]] = []
@@ -716,6 +722,11 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "getDisplays":
         return [{"id": display_id, "width": size[0], "height": size[1]}
                 for display_id, size in sorted(device.display_sizes.items())]
+    if method == "getDisplayFlags":
+        display_id = params[0] if params else 0
+        if display_id not in device.display_sizes:
+            return -1
+        return device.display_flags.get(display_id, 0)
     if method == "getImeWindow":
         display_id = params[0] if params else 0
         if display_id == 0:

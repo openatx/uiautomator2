@@ -105,6 +105,12 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
+        public int getDisplayFlags(int displayId) {
+            calls.add("getDisplayFlags:" + displayId);
+            return 0x1880;
+        }
+
+        @Override
         public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive,
                 int displayId) {
             calls.add("dumpDisplay:" + compressed + "," + maxDepth + "," + rootInActive + ","
@@ -170,6 +176,7 @@ public class AutomatorServiceDisplayTest {
         @Override public void clearLastToast() {}
         @Override public DeviceInfo deviceInfo() { return null; }
         @Override public DisplayInfo[] getDisplays() { return new DisplayInfo[0]; }
+        @Override public int getDisplayFlags(int displayId) { return -1; }
         @Override public String dumpWindowHierarchy(boolean compressed) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive) { return null; }
@@ -334,11 +341,14 @@ public class AutomatorServiceDisplayTest {
         JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
 
         assertTrue(invokeJsonRpc(rpc, "getDisplays", "[]").get("result").isArray());
+        assertEquals(0x1880, invokeJsonRpc(rpc, "getDisplayFlags", "[5]")
+                .get("result").asInt());
         assertTrue(invokeJsonRpc(rpc, "pressKey", "[\"back\",5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "pressKeyCode", "[4,0,5]").get("result").asBoolean());
 
         assertEquals(Arrays.asList(
                 "getDisplays",
+                "getDisplayFlags:5",
                 "pressKey:back,5",
                 "pressKeyCode:4,0,5"
         ), service.calls);
@@ -429,8 +439,9 @@ public class AutomatorServiceDisplayTest {
         List<String> events = new ArrayList<>();
         TouchController controller = new TouchController(null) {
             @Override
-            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-                events.add("obtain:" + action + "@" + x + "," + y);
+            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+                                          int flags) {
+                events.add("obtain:" + action + "@" + x + "," + y + "+" + flags);
                 return null;
             }
 
@@ -452,13 +463,13 @@ public class AutomatorServiceDisplayTest {
         assertTrue(controller.touchUp(90f, 12f, 3));
 
         assertEquals(Arrays.asList(
-                "obtain:" + MotionEvent.ACTION_DOWN + "@12.0,34.0",
+                "obtain:" + MotionEvent.ACTION_DOWN + "@12.0,34.0+64",
                 "setDisplayId:3",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_MOVE + "@56.0,78.0",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@56.0,78.0+64",
                 "setDisplayId:3",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0",
+                "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0+64",
                 "setDisplayId:3",
                 "inject"
         ), events);
