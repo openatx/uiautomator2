@@ -587,6 +587,33 @@ Note: click, swipe, drag operations support percentage position values. Example:
     with the `sendText` RPC (an older apk raises `RPCUnknownError`); `False` can
     also mean a prefix was typed, so clear the field before retrying.
 
+    The root fix is to refuse the IME on the display at all. A virtual display
+    marked `DISPLAY_IME_POLICY_HIDE` never opens the keyboard and never steals
+    the global IME client from the main screen, so typing on the physical
+    display is not interrupted:
+
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    The call returns `True` only when the platform reports the policy back:
+    the hide policy needs Android 12 (API 31), older systems only have
+    `setShouldShowIme` (local vs fallback, no hide) and some ROMs ignore the
+    setting, so `False` means keep verifying with `ime_window(0)`. Display 0
+    is rejected: its policy belongs to the platform. Text keeps working
+    without a keyboard because `send_keys` writes `ACTION_SET_TEXT` directly.
+
+    Full focus isolation of a virtual display needs two more platform knobs
+    that belong to whoever creates the display (u2 does not create displays;
+    scrcpy `new_display=` does): the `OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`
+    flags (Android 14 / API 34+) stop the display from becoming the top
+    focused display, which is what unbinds the main screen's IME client, and
+    injected touches should carry `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap
+    does not trigger a window/focus change. A read-back that says HIDE alone
+    does not prove the IME client is isolated: also watch `ime_window(0)`.
+
     `send_keys` on a secondary display writes to its focused editable node and
     falls back to the first `EditText` on that screen; it does not depend on
     the global IME focus. `screen(className="android.widget.EditText").set_text(...)`

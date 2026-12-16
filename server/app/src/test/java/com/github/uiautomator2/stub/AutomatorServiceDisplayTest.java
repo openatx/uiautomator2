@@ -147,6 +147,18 @@ public class AutomatorServiceDisplayTest {
             calls.add("getImeWindow:" + displayId);
             return new int[]{0, 1000, 1080, 1600};
         }
+
+        @Override
+        public boolean setDisplayImePolicy(int displayId, int policy) {
+            calls.add("setDisplayImePolicy:" + displayId + "," + policy);
+            return true;
+        }
+
+        @Override
+        public int getDisplayImePolicy(int displayId) {
+            calls.add("getDisplayImePolicy:" + displayId);
+            return DisplayImePolicy.HIDE;
+        }
     }
 
     /**
@@ -187,6 +199,8 @@ public class AutomatorServiceDisplayTest {
         @Override public boolean longPressKeyCode(int keyCode, int displayId) { return false; }
         @Override public boolean sendText(String text, int displayId) { return false; }
         @Override public int[] getImeWindow(int displayId) { return null; }
+        @Override public boolean setDisplayImePolicy(int displayId, int policy) { return false; }
+        @Override public int getDisplayImePolicy(int displayId) { return -1; }
         @Override public void wakeUp() {}
         @Override public void sleep() {}
         @Override public boolean isScreenOn() { return false; }
@@ -347,6 +361,41 @@ public class AutomatorServiceDisplayTest {
                 "sendText:hello,5",
                 "getImeWindow:0"
         ), service.calls);
+    }
+
+    @Test
+    public void displayImePolicyJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertTrue(invokeJsonRpc(rpc, "setDisplayImePolicy", "[5,2]").get("result").asBoolean());
+        assertEquals(DisplayImePolicy.HIDE, invokeJsonRpc(rpc, "getDisplayImePolicy", "[5]")
+                .get("result").asInt());
+
+        assertEquals(Arrays.asList(
+                "setDisplayImePolicy:5,2",
+                "getDisplayImePolicy:5"
+        ), service.calls);
+    }
+
+    /**
+     * DisplayImePolicy guards the RPCs; the platform constants are stable and
+     * the JSON-RPC layer must keep using them.
+     */
+    @Test
+    public void displayImePolicyGuardRules() {
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.LOCAL));
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.FALLBACK_DISPLAY));
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.HIDE));
+        assertFalse(DisplayImePolicy.isValid(DisplayImePolicy.UNKNOWN));
+        assertFalse(DisplayImePolicy.isValid(3));
+
+        assertFalse(DisplayImePolicy.isSettable(0));
+        assertTrue(DisplayImePolicy.isSettable(5));
+
+        assertTrue(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.HIDE));
+        assertFalse(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.LOCAL));
+        assertFalse(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.UNKNOWN));
     }
 
     @Test

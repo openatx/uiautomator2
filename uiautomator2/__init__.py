@@ -34,6 +34,13 @@ from uiautomator2.utils import deprecated, image_convert, list2cmdline
 from uiautomator2.watcher import WatchContext, Watcher
 
 WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
+# Display IME policy values, mirrors of WindowManager's DISPLAY_IME_POLICY_*:
+# the RPCs pass them through to the platform, so the numbers are part of the
+# client/server protocol.
+DISPLAY_IME_POLICY_LOCAL = 0
+DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
+DISPLAY_IME_POLICY_HIDE = 2
+
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
@@ -754,6 +761,46 @@ class _Device(_BaseClient):
             "height": bottom - top,
         }
 
+    def set_display_ime_policy(self, display_id: int, policy: int) -> bool:
+        """Set where the input method may appear on a display.
+
+        A virtual display cannot host the system IME: when its ``EditText``
+        gets focus the keyboard opens on the physical display and the global
+        IME client rebinds there, stealing input focus from the main screen.
+        Policy ``DISPLAY_IME_POLICY_HIDE`` refuses the IME on the display, so
+        the keyboard never appears and the main screen keeps its input focus.
+        Text still goes in: ``send_keys`` writes ``ACTION_SET_TEXT`` without a
+        keyboard.
+
+        Args:
+            display_id (int): target display; display 0 is rejected because
+                the platform fixes its policy
+            policy (int): ``DISPLAY_IME_POLICY_LOCAL``, ``FALLBACK_DISPLAY``
+                or ``DISPLAY_IME_POLICY_HIDE``
+
+        Returns:
+            True only when the platform reports the requested policy after the
+            write. False means it was refused (Android 11 has no hide policy,
+            some ROMs ignore the call): keep checking ``ime_window(0)`` before
+            assuming the keyboard is gone.
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("setDisplayImePolicy", display_id, policy)
+
+    def get_display_ime_policy(self, display_id: int = 0) -> int:
+        """Read the IME policy of a display.
+
+        Args:
+            display_id (int): target display
+
+        Returns:
+            ``DISPLAY_IME_POLICY_LOCAL``, ``FALLBACK_DISPLAY`` or
+            ``DISPLAY_IME_POLICY_HIDE``, or -1 when the platform has no
+            readable policy (Android 10 and older, hidden API removed).
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("getDisplayImePolicy", display_id)
+
     def _display_rpc(self, method: str, *params):
         """Call a multi-display RPC with the usual old-apk hint."""
         try:
@@ -764,6 +811,7 @@ class _Device(_BaseClient):
             raise RPCUnknownError(
                 f"{method} is not supported by the installed u2.apk; "
                 "upgrade it with `python -m uiautomator2 init`") from e
+
 
     @cached_property
     def serial(self) -> str:
@@ -1499,6 +1547,14 @@ class DisplayProxy:
 
     def ime_window(self) -> Optional[Dict[str, int]]:
         return self._device.ime_window(self.display_id)
+
+    def set_display_ime_policy(self, policy: int) -> bool:
+        """Set this display's IME policy, see ``set_display_ime_policy``."""
+        return self._device.set_display_ime_policy(self.display_id, policy)
+
+    def get_display_ime_policy(self) -> int:
+        """Read this display's IME policy, see ``get_display_ime_policy``."""
+        return self._device.get_display_ime_policy(self.display_id)
 
     def app_start(self, package_name: str, activity: Optional[str] = None,
                   wait: bool = False, stop: bool = False,
