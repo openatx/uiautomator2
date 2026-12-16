@@ -41,6 +41,25 @@ DISPLAY_IME_POLICY_LOCAL = 0
 DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
 DISPLAY_IME_POLICY_HIDE = 2
 
+# Display.getFlags() bits needed for a virtual display to keep its own input
+# focus without stealing the main screen's IME focus (Android 14+). These are
+# the platform's hidden constants, stable across Android 14-17.
+DISPLAY_FLAG_TRUSTED = 1 << 7
+DISPLAY_FLAG_OWN_FOCUS = 1 << 11
+DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 12
+
+
+def _missing_display_focus_flags(flags: int) -> List[str]:
+    """Names of the focus-isolation display flags missing from ``flags``."""
+    missing = []
+    if not flags & DISPLAY_FLAG_TRUSTED:
+        missing.append("FLAG_TRUSTED")
+    if not flags & DISPLAY_FLAG_OWN_FOCUS:
+        missing.append("FLAG_OWN_FOCUS")
+    if not flags & DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED:
+        missing.append("FLAG_STEAL_TOP_FOCUS_DISABLED")
+    return missing
+
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
@@ -489,21 +508,30 @@ class _Device(_BaseClient):
         with self._operation_delay("press"):
             if display_id:
                 if isinstance(key, int):
-                    return self.jsonrpc.pressKeyCode(key, meta or 0, display_id)
-                return self.jsonrpc.pressKey(key, display_id)
+                    return self._display_rpc("pressKeyCode", key, meta or 0, display_id)
+                return self._display_rpc("pressKey", key, display_id)
             if isinstance(key, int):
                 return self.jsonrpc.pressKeyCode(
                     key, meta) if meta else self.jsonrpc.pressKeyCode(key)
             else:
                 return self.jsonrpc.pressKey(key)
     
-    def long_press(self, key: Union[int, str], display_id: int = 0):
+    def long_press(self, key: Union[int, str], display_id: int = 0) -> Optional[bool]:
         """
         long press key via name or key code
 
         Args:
             key: key name or key code
-            display_id (int): target display ID
+            display_id (int): target display ID. A secondary display is only
+                injected through the server's targeted path; ``input -d
+                keyevent --longpress`` follows the global input focus and can
+                reach the main screen's IME, so it is never used as a fallback.
+
+        Returns:
+            True when the key was delivered to the target display. False when
+            the server refused or could not resolve the display's focused app.
+            On display 0 this wraps ``adb shell input keyevent --longpress``
+            and returns None.
 
         Examples:
             long_press("home") same as "adb shell input keyevent --longpress KEYCODE_HOME"
@@ -511,25 +539,11 @@ class _Device(_BaseClient):
         _validate_display_id(display_id)
         with self._operation_delay("press"):
             if display_id:
-                # ``input -d keyevent --longpress`` follows the global input
-                # focus, so a virtual display's key can reach the main screen's
-                # IME. The server injects the down/up pair on the display
-                # instead; a false result (unknown key name, rejected target or
-                # an older u2.apk) keeps the shell path as the last resort.
-                try:
-                    if isinstance(key, int):
-                        if self.jsonrpc.longPressKeyCode(key, display_id):
-                            return
-                    elif self.jsonrpc.longPressKey(str(key).lower(), display_id):
-                        return
-                except RPCUnknownError:
-                    pass
-            args = ["input"]
-            if display_id:
-                args.extend(["-d", str(display_id)])
-            args.append("keyevent")
-            args.append("--longpress")
-            args.append(str(key) if isinstance(key, int) else key.upper())
+                if isinstance(key, int):
+                    return self._display_rpc("longPressKeyCode", key, display_id)
+                return self._display_rpc("longPressKey", str(key).lower(), display_id)
+            args = ["input", "keyevent", "--longpress",
+                    str(key) if isinstance(key, int) else key.upper()]
             self.shell(args)
 
     def screen_on(self):
@@ -682,29 +696,25 @@ class _Device(_BaseClient):
             except Exception as e:
                 logger.warning("restore clipboard failed: %s", e)
 
-    def keyevent(self, v, display_id: int = 0):
-        """
+    def keyevent(self, v, display_id: int = 0) -> Optional[bool]:
+        """Send a key event.
+
         Args:
             v: eg home wakeup back
-            display_id (int): inject the key event into this display (Android 10+)
+            display_id (int): inject the key event into this display (Android 10+).
+                A secondary display uses only the server's targeted injection:
+                ``input -d keyevent`` follows the global input focus and can
+                reach the main display's IME, so it is never a fallback.
+                False means the server could not deliver the key. On display 0
+                this runs ``adb shell input keyevent`` and returns None.
         """
         _validate_display_id(display_id)
         if display_id:
-            # The server targets the key at the display's top task. Any false
-            # result (unknown key name, rejected target or an older u2.apk)
-            # keeps the shell command as the last resort, which follows the
-            # global input focus.
-            try:
-                if isinstance(v, int):
-                    if self.jsonrpc.pressKeyCode(v, 0, display_id):
-                        return
-                elif self.jsonrpc.pressKey(str(v).lower(), display_id):
-                    return
-            except RPCUnknownError:
-                pass
-            self.shell(["input", "-d", str(display_id), "keyevent", str(v).upper()])
-        else:
-            self.shell("input keyevent " + str(v).upper())
+            if isinstance(v, int):
+                return self._display_rpc("pressKeyCode", v, 0, display_id)
+            return self._display_rpc("pressKey", str(v).lower(), display_id)
+        self.shell("input keyevent " + str(v).upper())
+        return None
 
     def send_text(self, text: str, display_id: int = 0) -> bool:
         """Type text with key events instead of an IME.
@@ -783,9 +793,67 @@ class _Device(_BaseClient):
             write. False means it was refused (Android 11 has no hide policy,
             some ROMs ignore the call): keep checking ``ime_window(0)`` before
             assuming the keyboard is gone.
+
+        Note:
+            The IME policy is not focus isolation. When the display lacks the
+            ``TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`` flags (Android
+            14+) this emits a ``UserWarning``: starting an app there can still
+            steal input focus from the main screen.
         """
         _validate_display_id(display_id)
-        return self._display_rpc("setDisplayImePolicy", display_id, policy)
+        result = self._display_rpc("setDisplayImePolicy", display_id, policy)
+        if result and display_id:
+            self._warn_if_display_not_focus_isolated(display_id)
+        return result
+
+    def _warn_if_display_not_focus_isolated(self, display_id: int):
+        try:
+            flags = self.get_display_flags(display_id)
+        except RPCUnknownError:
+            # An older apk that has the IME policy but not getDisplayFlags:
+            # keep the policy call working instead of turning the probe into
+            # an error.
+            return
+        if flags < 0:
+            return
+        missing = _missing_display_focus_flags(flags)
+        if not missing:
+            return
+        warnings.warn(
+            f"display {display_id} is not focus-isolated: Display flags "
+            f"0x{flags:x} lack {', '.join(missing)}. The IME policy keeps the "
+            "keyboard off the main screen, but the display can still steal "
+            "input focus from the main screen when its app starts; recreate it "
+            "with TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED (Android 14+).",
+            UserWarning, stacklevel=3)
+
+    def get_display_flags(self, display_id: int = 0) -> int:
+        """Read the raw ``Display.getFlags()`` bitmask of a display.
+
+        Args:
+            display_id (int): target display
+
+        Returns:
+            The platform display flags, or -1 when the display is unknown or
+            ``Display.getFlags()`` is not available. Compare against
+            ``DISPLAY_FLAG_TRUSTED``, ``DISPLAY_FLAG_OWN_FOCUS`` and
+            ``DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED``. Requires a u2.apk with
+            the ``getDisplayFlags`` RPC (older apks raise ``RPCUnknownError``).
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("getDisplayFlags", display_id)
+
+    def is_display_focus_isolated(self, display_id: int = 0) -> bool:
+        """Whether a display has the flags that keep it from stealing focus.
+
+        A virtual display is focus-isolated only when it is ``TRUSTED``, has
+        ``OWN_FOCUS`` and ``STEAL_TOP_FOCUS_DISABLED`` (all Android 14+). The
+        flags belong to whoever creates the display; u2 can only report them.
+        Returns False when the flags cannot be read.
+        """
+        _validate_display_id(display_id)
+        flags = self.get_display_flags(display_id)
+        return flags >= 0 and not _missing_display_focus_flags(flags)
 
     def get_display_ime_policy(self, display_id: int = 0) -> int:
         """Read the IME policy of a display.
@@ -1555,6 +1623,14 @@ class DisplayProxy:
     def get_display_ime_policy(self) -> int:
         """Read this display's IME policy, see ``get_display_ime_policy``."""
         return self._device.get_display_ime_policy(self.display_id)
+
+    def get_display_flags(self) -> int:
+        """Read this display's raw flags, see ``get_display_flags``."""
+        return self._device.get_display_flags(self.display_id)
+
+    def is_display_focus_isolated(self) -> bool:
+        """Whether this display is focus-isolated, see ``is_display_focus_isolated``."""
+        return self._device.is_display_focus_isolated(self.display_id)
 
     def app_start(self, package_name: str, activity: Optional[str] = None,
                   wait: bool = False, stop: bool = False,

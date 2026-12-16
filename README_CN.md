@@ -554,26 +554,25 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.send_keys("你好")             # 通过 ACTION_SET_TEXT 写入副屏
     screen.ime_window()                  # None：屏幕 5 没有输入法窗口
     d.ime_window(0)                      # 主屏键盘矩形
+    screen.get_display_flags()           # 原始 Display.getFlags() 位掩码
+    screen.is_display_focus_isolated()   # 是否具备 TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
     Android 13（API 33）及以上，server 会解析该屏前台 App 的 uid 并调用平台的
-    定向注入：目标 App 不在焦点时事件会被丢弃，`press()` 返回 `False`，不会
-    改走非定向注入；副屏拿不到 focused uid 时同样返回未发送。系统更低时
-    server 仍只给事件打 displayId 标签。`keyevent`/`long_press` 始终保留
-    `input -d` 作为最后回退，该命令会按全局输入焦点路由。
+    定向注入：目标 App 不在焦点时事件会被丢弃，`press()`、`keyevent()` 和
+    `long_press()` 返回 `False`，绝不会回退到 `input -d keyevent`——该命令
+    按全局输入焦点路由，可能打到主屏输入法。副屏拿不到 focused uid 时同样
+    返回未发送；系统更低时 server 仍只给事件打 displayId 标签。旧 u2.apk
+    没有定向按键 RPC 时会抛带升级提示的 `RPCUnknownError`。
 
     虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点（`set_text` 和
-    `send_keys` 都会隐式聚焦）会请求显示键盘，而键盘总是出现在物理屏。键盘
-    弹着时，未定向的 `back` 等按键可能被主屏输入法收到，虚拟屏收不到。
-    `send_text` 用按键注入文字，不聚焦输入框、不建立输入法会话，因此不会弹
-    键盘；但它只支持 ASCII/拉丁字符。副屏定向文字需要 Android 13+ 以及带
-    `sendText` RPC 的 u2.apk（旧 apk 会抛 `RPCUnknownError`）；返回 `False`
-    时可能已经输入了前缀，重试前请先清空输入框。
-
-    根治办法是让这块屏从一开始就不允许输入法接入。虚拟屏设为
-    `DISPLAY_IME_POLICY_HIDE` 后键盘不会再弹出，全局 IME client 也不会被
-    虚拟屏抢走，主屏打字不再被打断：
+    `send_keys` 都会隐式聚焦）会请求显示键盘，而键盘会出现在某块屏幕上。
+    显示器的 IME 策略决定它去哪：`DISPLAY_IME_POLICY_LOCAL`（0）在支持系统
+    装饰的虚拟屏上把键盘显示在虚拟屏本地，主屏焦点不受影响；
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`（1，虚拟屏的平台默认值）把键盘
+    放到物理屏；`DISPLAY_IME_POLICY_HIDE`（2）则完全不显示键盘。虚拟屏能承载
+    输入法时用 LOCAL 即可；没有系统装饰的虚拟屏用 HIDE 最稳妥：
 
     ```python
     d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
@@ -585,14 +584,22 @@ Note: click, swipe, drag operations support percentage position values. Example:
     更低版本只有 `setShouldShowIme`（local/fallback，没有 hide），个别 ROM
     会忽略设置，所以 `False` 时请继续用 `ime_window(0)` 验证键盘状态。
     主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
-    不受影响，`send_keys` 走 `ACTION_SET_TEXT`，不需要键盘。
+    不受影响，`send_keys` 走 `ACTION_SET_TEXT`，不需要键盘。如果回读到的
+    display flags 缺少焦点隔离，`set_display_ime_policy` 会发出
+    `UserWarning`，避免把“键盘已隐藏”误当成“焦点已隔离”。
 
-    虚拟屏要做到完整的焦点隔离还差两个平台开关，它们属于建屏的一方（u2 不
-    负责建屏，scrcpy 的 `new_display=` 才是）：Android 14（API 34+）的
-    `OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED` 建屏 flag 阻止虚拟屏把自己变成
-    顶层焦点屏——这正是主屏 IME client 被解绑的原因；注入的触摸事件还应带上
-    `MotionEvent.FLAG_NO_FOCUS_CHANGE`，避免点击触发窗口/焦点切换。回读到
-    HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)`。
+    IME policy ≠ 焦点隔离。虚拟屏只有同时带
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED`（三者缺一
+    不可，Android 14 / API 34+）才不会抢走主屏输入焦点。只有 `OWN_FOCUS` 时，
+    在副屏启动 App 会让它成为顶层焦点屏，把主屏的 IME client 解绑：键盘消失，
+    点主屏输入框也拉不回来，必须重启主屏 Activity。这些 flag 属于建屏的一方
+    （u2 不负责建屏，scrcpy 的 `new_display=` 才是）。u2 用
+    `get_display_flags()` 读取原始位掩码，用 `is_display_focus_isolated()`
+    判断是否隔离；同时注意 Android 12/13 即使 flag 齐全，焦点仍可能短暂丢失。
+    副屏的坐标手势本来就注入带 displayId 的 MotionEvent（不是 shell input），
+    现在还带上 `MotionEvent.FLAG_NO_FOCUS_CHANGE`，点击不会触发窗口/焦点切换。
+    回读到 HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)` 和
+    `is_display_focus_isolated()`。
 
     副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
     第一个 `EditText`，不依赖全局 IME 的焦点；

@@ -81,6 +81,15 @@ public interface AutomatorService {
     DisplayInfo[] getDisplays();
 
     /**
+     * Raw {@code Display.getFlags()} bitmask of the specified display.
+     *
+     * @param displayId target display ID
+     * @return display flags, or -1 when the display is unknown or the
+     *         platform would not report them
+     */
+    int getDisplayFlags(int displayId);
+
+    /**
      * Perform a click at arbitrary coordinates specified by the user.
      *
      * @param x coordinate

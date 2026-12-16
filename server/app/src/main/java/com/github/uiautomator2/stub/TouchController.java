@@ -21,6 +21,10 @@ public class TouchController {
     private static final String LOG_TAG = TouchController.class.getSimpleName();
     private static final boolean DEBUG = Log.isLoggable(LOG_TAG, Log.DEBUG);
     private static final int MOTION_EVENT_INJECTION_DELAY_MILLIS = 5;
+    // MotionEvent.FLAG_NO_FOCUS_CHANGE: a touch directed at an unfocused
+    // window on a secondary display must not move focus there (and away from
+    // the main display's IME client).
+    private static final int FLAG_NO_FOCUS_CHANGE = 0x40;
 
     private final KeyCharacterMap mKeyCharacterMap =
             KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
@@ -85,7 +89,8 @@ public class TouchController {
             Log.e(LOG_TAG, "Invalid display ID: " + displayId);
             return false;
         }
-        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y);
+        int flags = displayId != Display.DEFAULT_DISPLAY ? FLAG_NO_FOCUS_CHANGE : 0;
+        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y, flags);
         if (displayId != Display.DEFAULT_DISPLAY) {
             if (!applyDisplayId(event, displayId)) {
                 if (event != null) {
@@ -97,8 +102,9 @@ public class TouchController {
         return injectEventSync(event);
     }
 
-    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-        return getMotionEvent(downTime, eventTime, action, x, y);
+    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+                                  int flags) {
+        return getMotionEvent(downTime, eventTime, action, x, y, flags);
     }
 
     boolean applyDisplayId(MotionEvent event, int displayId) {
@@ -110,7 +116,7 @@ public class TouchController {
     }
 
     private static MotionEvent getMotionEvent(long downTime, long eventTime, int action,
-                                              float x, float y) {
+                                              float x, float y, int flags) {
 
         MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
         properties.id = 0;
@@ -124,7 +130,7 @@ public class TouchController {
 
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, 1,
                 new MotionEvent.PointerProperties[]{properties}, new MotionEvent.PointerCoords[]{coords},
-                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags);
         return event;
     }
 

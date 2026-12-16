@@ -1,5 +1,15 @@
 <a name=""></a>
 
+## 0.5.6
+
+* `getDisplayFlags` jsonrpc method: read `Display.getFlags()` so clients can
+  verify the `TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED` flags that keep a
+  virtual display from stealing the main screen's IME focus
+* targeted key injection waits with `WAIT_FOR_RESULT` so a rejected target is
+  reported as not delivered instead of silently succeeding
+* secondary-display touch and swipe events set `FLAG_NO_FOCUS_CHANGE`, so a tap
+  on a virtual display does not move window focus away from the main screen
+
 ## 0.5.5
 
 * `setDisplayImePolicy` / `getDisplayImePolicy` jsonrpc methods: hide the IME

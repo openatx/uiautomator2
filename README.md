@@ -565,32 +565,31 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.send_keys("hello")            # ACTION_SET_TEXT on display 5
     screen.ime_window()                  # None: no IME window on display 5
     d.ime_window(0)                      # keyboard bounds on the main display
+    screen.get_display_flags()           # raw Display.getFlags() bitmask
+    screen.is_display_focus_isolated()   # TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
     On Android 13 (API 33) and newer the server resolves the uid of the app
     focused on the display and passes it to the platform's targeted injection.
-    An event whose target app is not focused is dropped: `press()` returns
-    `False` and does not retry an untargeted injection. A secondary display
-    whose focused uid cannot be resolved also reports the key as not sent; on
-    older systems the server keeps tagging the event with the display id.
-    `keyevent`/`long_press` always keep `input -d` as the last resort, which
-    follows the global input focus.
+    An event whose target app is not focused is dropped: `press()`,
+    `keyevent()` and `long_press()` return `False` and never retry through
+    `input -d keyevent`, which follows the global input focus and can reach
+    the main display's IME. A secondary display whose focused uid cannot be
+    resolved also reports the key as not sent; on older systems the server
+    keeps tagging the event with the display id. An older u2.apk without the
+    directed key RPCs raises `RPCUnknownError` with the upgrade hint.
 
     A virtual display cannot host the system IME: focusing an `EditText` there
     (which `set_text` and `send_keys` do implicitly) asks the platform to show
-    the keyboard, and it always appears on the physical display. While it is
-    open, an untargeted key such as `back` may reach the IME instead of the
-    virtual display. `send_text` avoids this by typing with key events: it does
-    not focus the field or start an IME session, but only ASCII/Latin text can
-    be sent. Targeted text on a secondary display needs Android 13+ and a u2.apk
-    with the `sendText` RPC (an older apk raises `RPCUnknownError`); `False` can
-    also mean a prefix was typed, so clear the field before retrying.
-
-    The root fix is to refuse the IME on the display at all. A virtual display
-    marked `DISPLAY_IME_POLICY_HIDE` never opens the keyboard and never steals
-    the global IME client from the main screen, so typing on the physical
-    display is not interrupted:
+    the keyboard, and it appears on another display. The display IME policy
+    controls where it goes: `DISPLAY_IME_POLICY_LOCAL` (0) shows the keyboard
+    on the virtual display itself when it supports system decorations,
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY` (1, the platform default for virtual
+    displays) puts it on the physical display, and `DISPLAY_IME_POLICY_HIDE`
+    (2) never shows it. LOCAL is enough when the display can host the IME and
+    leaves the main screen's focus alone; HIDE is the safe choice when the
+    virtual display has no system decorations:
 
     ```python
     d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
@@ -604,15 +603,26 @@ Note: click, swipe, drag operations support percentage position values. Example:
     setting, so `False` means keep verifying with `ime_window(0)`. Display 0
     is rejected: its policy belongs to the platform. Text keeps working
     without a keyboard because `send_keys` writes `ACTION_SET_TEXT` directly.
+    When the display's flags are read back and lack focus isolation,
+    `set_display_ime_policy` emits a `UserWarning` so a hidden keyboard is not
+    mistaken for an isolated display.
 
-    Full focus isolation of a virtual display needs two more platform knobs
-    that belong to whoever creates the display (u2 does not create displays;
-    scrcpy `new_display=` does): the `OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`
-    flags (Android 14 / API 34+) stop the display from becoming the top
-    focused display, which is what unbinds the main screen's IME client, and
-    injected touches should carry `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap
-    does not trigger a window/focus change. A read-back that says HIDE alone
-    does not prove the IME client is isolated: also watch `ime_window(0)`.
+    IME policy is not the same as focus isolation. A virtual display keeps its
+    input focus away from the main screen only when it was created with
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED` (all three,
+    Android 14 / API 34+). With `OWN_FOCUS` alone the display becomes the top
+    focused display when an app starts on it, which unbinds the main screen's
+    IME client: the keyboard disappears and tapping the main input field does
+    not bring it back until the main activity is restarted. These flags belong
+    to whoever creates the display (u2 does not create displays; scrcpy
+    `new_display=` does). u2 reads them back with `get_display_flags()` and
+    checks them with `is_display_focus_isolated()`; neither hides the fact
+    that on Android 12/13 focus may still be briefly lost even with the flags.
+    Coordinate gestures on a secondary display already inject display-scoped
+    motion events rather than shell input, and now set
+    `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap does not move window focus.
+    A read-back that says HIDE alone does not prove the IME client is
+    isolated: also watch `ime_window(0)` and `is_display_focus_isolated()`.
 
     `send_keys` on a secondary display writes to its focused editable node and
     falls back to the first `EditText` on that screen; it does not depend on
