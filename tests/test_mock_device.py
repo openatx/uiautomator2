@@ -795,10 +795,19 @@ def test_display_handle_keys_and_text(d, fake):
     assert disp.long_press(4) is True
     assert fake.last_rpc("longPressKeyCode") == [4, 5]
 
+    clear_calls = len(fake.rpc_calls_of("clearTextField"))
     disp.send_keys("hello")
     assert disp(className="android.widget.EditText").get_text() == "hello"
+    # Focused ASCII text uses directed key events, not ACTION_SET_TEXT or a
+    # click that would steal the main display's IME session.
+    assert fake.last_rpc("sendText") == ["hello", 5]
+    assert len(fake.rpc_calls_of("clearTextField")) == clear_calls + 1
+    assert fake.last_rpc("click") is None
+    assert fake.rpc_calls_of("setText") == []
+
     disp.clear_text()
     assert disp(className="android.widget.EditText").get_text() == ""
+    assert fake.last_rpc("click") is None
 
     # Directed text injection never goes through ACTION_SET_TEXT/IME.
     set_text_calls = len(fake.rpc_calls_of("setText"))
@@ -1014,8 +1023,70 @@ def test_display_send_keys_falls_back_to_editable_node(d, fake):
 
     d.display(5).send_keys("fallback")
     assert d.display(5)(resourceId=PACKAGE + ":id/secondary_input").get_text() == "fallback"
-    # The fallback field was clicked on display 5 before ACTION_SET_TEXT.
-    assert fake.last_rpc("click") == [360, 350, 100, 5]
+    # ACTION_SET_TEXT does not need focus; the fallback field is not clicked,
+    # which would steal the main display's keyboard.
+    assert fake.last_rpc("click") is None
+    assert fake.last_rpc("setText")[0]["displayId"] == 5
+    assert fake.last_rpc("setText")[1] == "fallback"
+
+
+def test_display_send_keys_non_ascii_uses_action_set_text_without_click(d, fake):
+    disp = d.display(5)
+    disp.send_keys("你好")
+    assert disp(className="android.widget.EditText").get_text() == "你好"
+    assert fake.rpc_calls_of("sendText") == []
+    assert fake.last_rpc("click") is None
+    selector, text = fake.last_rpc("setText")
+    assert selector["displayId"] == 5
+    assert text == "你好"
+
+
+def test_display_swipe_ext_targets_its_display(d, fake):
+    disp = d.display(5)
+    disp.swipe_ext("up")
+    assert fake.last_rpc("swipe") == [360, 640, 360, 63, 55, 5]
+
+    disp.swipe_ext("left", box=(0, 0, 720, 1280))
+    assert fake.last_rpc("swipe") == [685, 640, 35, 640, 55, 5]
+
+
+def test_display_xpath_scroll_to_targets_its_display(d, fake):
+    disp = d.display(5)
+    assert disp.xpath.scroll_to("Missing", max_swipes=1) is None
+    assert fake.last_rpc("swipe") == [360, 640, 360, 320, 55, 5]
+
+
+def test_display_send_action_uses_directed_rpc_without_switching_ime(d, fake):
+    disp = d.display(5)
+    assert disp.send_action("search") is True
+    assert fake.last_rpc("sendAction") == [3, 5]
+    assert disp.send_action("done") is True
+    assert fake.last_rpc("sendAction") == [6, 5]
+    assert disp.send_action() is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+    assert d.send_action("go", display_id=5) is True
+    assert fake.last_rpc("sendAction") == [2, 5]
+
+    assert not any(call[:2] == ["ime", "set"] for call in fake.shell_calls)
+    assert fake.broadcasts == []
+
+
+def test_send_action_default_display_keeps_ime_broadcast(d, fake):
+    d.send_action("search")
+    assert fake.broadcasts[-1] == ("ADB_KEYBOARD_EDITOR_CODE", {"code": "3"})
+    assert fake.rpc_calls_of("sendAction") == []
+
+
+def test_display_send_action_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def sendAction(self, action, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.display(5).send_action("search")
+    with pytest.raises(ValueError, match="send_action"):
+        d.display(5).send_action("unknown")
 
 
 def test_display_handle_app_start_adds_display_option(d, fake):

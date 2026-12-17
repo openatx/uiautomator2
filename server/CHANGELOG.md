@@ -1,5 +1,13 @@
 <a name=""></a>
 
+## 0.5.7
+
+* `sendAction` jsonrpc method: perform the focused editor's IME action on a
+  display as a directed editor key, without switching the global default IME
+* `setText` on a secondary display no longer clicks the field before
+  ACTION_SET_TEXT (which focused the field and stole the main display's active
+  IME session / dismissed its keyboard)
+
 ## 0.5.6
 
 * `getDisplayFlags` jsonrpc method: read `Display.getFlags()` so clients can

@@ -149,6 +149,12 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
+        public boolean sendAction(int action, int displayId) {
+            calls.add("sendAction:" + action + "," + displayId);
+            return true;
+        }
+
+        @Override
         public int[] getImeWindow(int displayId) {
             calls.add("getImeWindow:" + displayId);
             return new int[]{0, 1000, 1080, 1600};
@@ -205,6 +211,7 @@ public class AutomatorServiceDisplayTest {
         @Override public boolean longPressKey(String key, int displayId) { return false; }
         @Override public boolean longPressKeyCode(int keyCode, int displayId) { return false; }
         @Override public boolean sendText(String text, int displayId) { return false; }
+        @Override public boolean sendAction(int action, int displayId) { return false; }
         @Override public int[] getImeWindow(int displayId) { return null; }
         @Override public boolean setDisplayImePolicy(int displayId, int policy) { return false; }
         @Override public int getDisplayImePolicy(int displayId) { return -1; }
@@ -362,6 +369,7 @@ public class AutomatorServiceDisplayTest {
         assertTrue(invokeJsonRpc(rpc, "longPressKey", "[\"back\",5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "longPressKeyCode", "[4,5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "sendText", "[\"hello\",5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "sendAction", "[3,5]").get("result").asBoolean());
         assertEquals(1600, invokeJsonRpc(rpc, "getImeWindow", "[0]")
                 .get("result").get(3).asInt());
 
@@ -369,6 +377,7 @@ public class AutomatorServiceDisplayTest {
                 "longPressKey:back,5",
                 "longPressKeyCode:4,5",
                 "sendText:hello,5",
+                "sendAction:3,5",
                 "getImeWindow:0"
         ), service.calls);
     }

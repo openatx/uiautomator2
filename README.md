@@ -570,7 +570,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.keyevent("back")
     screen.long_press("back")
     screen.send_text("hello")            # key events, no IME focus
-    screen.send_keys("hello")            # ACTION_SET_TEXT on display 5
+    screen.send_keys("hello")            # ASCII key events; non-ASCII ACTION_SET_TEXT
+    screen.send_action("search")         # directed editor action, no IME switch
+    screen.swipe_ext("up")               # swipe stays on display 5
     screen.ime_window()                  # None: no IME window on display 5
     d.ime_window(0)                      # keyboard bounds on the main display
     screen.get_display_flags()           # raw Display.getFlags() bitmask
@@ -589,8 +591,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     directed key RPCs raises `RPCUnknownError` with the upgrade hint.
 
     A virtual display cannot host the system IME: focusing an `EditText` there
-    (which `set_text` and `send_keys` do implicitly) asks the platform to show
-    the keyboard, and it appears on another display. The display IME policy
+    asks the platform to show the keyboard, and it appears on another display.
+    The display IME policy
     controls where it goes: `DISPLAY_IME_POLICY_LOCAL` (0) shows the keyboard
     on the virtual display itself when it supports system decorations,
     `DISPLAY_IME_POLICY_FALLBACK_DISPLAY` (1, the platform default for virtual
@@ -610,8 +612,10 @@ Note: click, swipe, drag operations support percentage position values. Example:
     `setShouldShowIme` (local vs fallback, no hide) and some ROMs ignore the
     setting, so `False` means keep verifying with `ime_window(0)`. Display 0
     is rejected: its policy belongs to the platform. Text keeps working
-    without a keyboard because `send_keys` writes `ACTION_SET_TEXT` directly.
-    When the display's flags are read back and lack focus isolation,
+    without a keyboard: `send_keys` types ASCII into a focused field with
+    directed key events and falls back to `ACTION_SET_TEXT` (without clicking
+    the field) for non-ASCII text. When the display's flags are read back and
+    lack focus isolation,
     `set_display_ime_policy` emits a `UserWarning` so a hidden keyboard is not
     mistaken for an isolated display.
 
@@ -632,10 +636,15 @@ Note: click, swipe, drag operations support percentage position values. Example:
     A read-back that says HIDE alone does not prove the IME client is
     isolated: also watch `ime_window(0)` and `is_display_focus_isolated()`.
 
-    `send_keys` on a secondary display writes to its focused editable node and
-    falls back to the first `EditText` on that screen; it does not depend on
-    the global IME focus. `screen(className="android.widget.EditText").set_text(...)`
-    also works directly because ACTION_SET_TEXT does not require focus.
+    `send_keys` on a secondary display sends ASCII to its focused editable
+    node with directed key events (the `send_text` path), so it neither
+    focuses a field nor starts an IME session; non-ASCII text falls back to the
+    first `EditText` on that screen with ACTION_SET_TEXT without clicking it.
+    `screen(className="android.widget.EditText").set_text(...)` also works
+    directly because ACTION_SET_TEXT does not require focus and the server
+    skips the focus click on a secondary display. `send_action(...)` on a
+    display uses a directed editor key instead of switching the global default
+    IME, and `swipe_ext` / `xpath.scroll_to` stay on the display handle.
 
     `app_stop(package)` is still package-level: Android only has `--display`
     for starting an activity, not for force-stopping a package. When a display

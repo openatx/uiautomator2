@@ -549,6 +549,30 @@ class InteractionController {
         return true;
     }
 
+    /**
+     * Sends the editor action key to one display's focused app.
+     *
+     * FLAG_EDITOR_ACTION makes TextView dispatch the key through
+     * onEditorActionListener with its configured imeOptions action and never
+     * insert a newline. Targeting keeps the event on the display's focused
+     * app instead of the main display's IME.
+     */
+    public boolean sendAction(int action, int displayId, int targetUid) {
+        Log.d(TAG, "Sending editor action " + action + " on display " + displayId);
+        final long downTime = SystemClock.uptimeMillis();
+        KeyEvent downEvent = new KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                KeyEvent.FLAG_EDITOR_ACTION, InputDevice.SOURCE_KEYBOARD);
+        if (!injectKeyEvent(downEvent, displayId, targetUid)) {
+            return false;
+        }
+        KeyEvent upEvent = new KeyEvent(downTime, SystemClock.uptimeMillis(),
+                KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_EDITOR_ACTION,
+                InputDevice.SOURCE_KEYBOARD);
+        return injectKeyEvent(upEvent, displayId, targetUid);
+    }
+
     /** Converts text into key events; separated for unit tests. */
     KeyEvent[] obtainTextEvents(String text) {
         if (mKeyCharacterMap == null) {

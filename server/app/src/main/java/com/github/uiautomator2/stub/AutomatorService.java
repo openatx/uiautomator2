@@ -458,6 +458,20 @@ public interface AutomatorService {
     boolean sendText(String text, int displayId);
 
     /**
+     * Performs the focused editor's IME action on the specified display
+     * without switching the global input method.
+     *
+     * The action is delivered as a directed editor key to the app focused on
+     * that display (the same key an IME would send for its action button), so
+     * an active IME on the default display is not rebound or dismissed.
+     *
+     * @param action    EditorInfo action code, 0 for the field's default action
+     * @param displayId target display ID
+     * @return true when the key was delivered to the target display
+     */
+    boolean sendAction(int action, int displayId);
+
+    /**
      * Bounds of the input method window on the specified display.
      *
      * @param displayId target display ID
@@ -552,7 +566,12 @@ public interface AutomatorService {
     String getText(Selector obj) throws UiObjectNotFoundException;
 
     /**
-     * Sets the text in an editable field, after clearing the field's content. The UiSelector selector of this object must reference a UI element that is editable. When you call this method, the method first simulates a click() on editable field to set focus. The method then clears the field's contents and injects your specified text into the field. If you want to capture the original contents of the field, call getText() first. You can then modify the text and use this method to update the field.
+     * Sets the text in an editable field, after clearing the field's content.
+     * The UiSelector selector of this object must reference a UI element that
+     * is editable. ACTION_SET_TEXT does not need focus: on a secondary display
+     * the field is not clicked, so it cannot steal the main display's active
+     * IME session and dismiss its keyboard. The default display keeps the
+     * historical focus click.
      *
      * @param obj  the selector of the UiObject.
      * @param text string to set

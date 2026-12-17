@@ -253,6 +253,41 @@ public class InteractionControllerDisplayTest {
     }
 
     @Test
+    public void sendActionTargetsDisplayAndMarksEditorKey() {
+        List<String> trace = new ArrayList<>();
+        InteractionController controller = new InteractionController(null) {
+            @Override
+            boolean prepareKeyEvent(InputEvent event, int displayId) {
+                trace.add("display:" + displayId + ":flags:" + ((KeyEvent) event).getFlags());
+                return true;
+            }
+
+            @Override
+            boolean injectTargetedKeyEvent(InputEvent event, int targetUid) {
+                trace.add("targeted:" + targetUid);
+                return true;
+            }
+        };
+
+        assertTrue(controller.sendAction(3, 5, 10123));
+        assertEquals(Arrays.asList(
+                "display:5:flags:" + KeyEvent.FLAG_EDITOR_ACTION,
+                "targeted:10123",
+                "display:5:flags:" + KeyEvent.FLAG_EDITOR_ACTION,
+                "targeted:10123"
+        ), trace);
+    }
+
+    @Test
+    public void sendActionStopsWhenTheFirstTargetedEventFails() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        assertFalse(controller.sendAction(3, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
     public void longPressSendsDownAndUpToTheSameTarget() {
         KeyTraceController controller = new KeyTraceController();
 

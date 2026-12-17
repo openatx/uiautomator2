@@ -559,7 +559,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.keyevent("back")
     screen.long_press("back")
     screen.send_text("hello")            # 按键注入，不聚焦、不弹输入法
-    screen.send_keys("你好")             # 通过 ACTION_SET_TEXT 写入副屏
+    screen.send_keys("hello")            # ASCII 按键注入；非 ASCII 用 ACTION_SET_TEXT
+    screen.send_action("search")         # 定向输入法动作，不切换全局输入法
+    screen.swipe_ext("up")               # 滑动留在屏幕 5
     screen.ime_window()                  # None：屏幕 5 没有输入法窗口
     d.ime_window(0)                      # 主屏键盘矩形
     screen.get_display_flags()           # 原始 Display.getFlags() 位掩码
@@ -574,9 +576,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     返回未发送；系统更低时 server 仍只给事件打 displayId 标签。旧 u2.apk
     没有定向按键 RPC 时会抛带升级提示的 `RPCUnknownError`。
 
-    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点（`set_text` 和
-    `send_keys` 都会隐式聚焦）会请求显示键盘，而键盘会出现在某块屏幕上。
-    显示器的 IME 策略决定它去哪：`DISPLAY_IME_POLICY_LOCAL`（0）在支持系统
+    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点会请求显示键盘，
+    而键盘会出现在某块屏幕上。显示器的 IME 策略决定它去哪：
+    `DISPLAY_IME_POLICY_LOCAL`（0）在支持系统
     装饰的虚拟屏上把键盘显示在虚拟屏本地，主屏焦点不受影响；
     `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`（1，虚拟屏的平台默认值）把键盘
     放到物理屏；`DISPLAY_IME_POLICY_HIDE`（2）则完全不显示键盘。虚拟屏能承载
@@ -592,8 +594,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     更低版本只有 `setShouldShowIme`（local/fallback，没有 hide），个别 ROM
     会忽略设置，所以 `False` 时请继续用 `ime_window(0)` 验证键盘状态。
     主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
-    不受影响，`send_keys` 走 `ACTION_SET_TEXT`，不需要键盘。如果回读到的
-    display flags 缺少焦点隔离，`set_display_ime_policy` 会发出
+    不受影响：`send_keys` 对 focused 输入框里的 ASCII 走定向按键注入，非
+    ASCII 才回退到不点击输入框的 `ACTION_SET_TEXT`，都不会请求键盘。如果
+    回读到的 display flags 缺少焦点隔离，`set_display_ime_policy` 会发出
     `UserWarning`，避免把“键盘已隐藏”误当成“焦点已隔离”。
 
     IME policy ≠ 焦点隔离。虚拟屏只有同时带
@@ -609,10 +612,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     回读到 HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)` 和
     `is_display_focus_isolated()`。
 
-    副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
-    第一个 `EditText`，不依赖全局 IME 的焦点；
+    副屏 `send_keys` 对 focused 可编辑节点里的 ASCII 走定向按键注入（与
+    `send_text` 同路径），不聚焦、不启动 IME 会话；非 ASCII 才回退到该屏
+    第一个 `EditText` 的 ACTION_SET_TEXT，且不点击输入框。
     `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，
-    因为 ACTION_SET_TEXT 不要求焦点。
+    因为 ACTION_SET_TEXT 不要求焦点，server 在副屏上会跳过聚焦点击。
+    `send_action(...)` 在副屏走定向输入法按键，不切换全局默认输入法；
+    `swipe_ext` 和 `xpath.scroll_to` 也都会留在该屏幕。
 
     `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
     `--display`，强制停止没有屏幕参数。指定 display 时，`app_start` 不会走
