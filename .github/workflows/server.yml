@@ -53,6 +53,10 @@ jobs:
           echo "::error::server/ changed but server/VERSION is still $version; bump server/VERSION and uiautomator2/version.py"
           exit 1
         fi
+        if ! printf '%s\n%s\n' "$previous" "$version" | sort -C -V; then
+          echo "::error::server/VERSION must increase when server/ changes; it went from $previous to $version (release.yml would overwrite the existing u2-$version release)"
+          exit 1
+        fi
         if ! grep -q "^__u2_version__ = '$version'$" uiautomator2/version.py; then
           echo "::error::server/VERSION is $version but uiautomator2/version.py does not set __u2_version__ to '$version'"
           exit 1
