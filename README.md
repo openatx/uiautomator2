@@ -106,6 +106,14 @@ To connect on a non-default port (default is `9008`):
 d = u2.connect('Q5S5T19611004599', port=9009)
 ```
 
+Pass `timeout` (seconds, default `10`) to fail fast when the device is
+unreachable. It bounds the wait for the device and the adb transport setup;
+remote `adb connect` is retried until the timeout expires:
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 Method 2: Serial number can be passed via environment variable `ANDROID_SERIAL`
 
 ```python

@@ -16,7 +16,7 @@ import adbutils
 import pytest
 from adbutils import FileInfo
 
-from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, _http_request, reconnect_device
+from uiautomator2.core import DEFAULT_SERVER_PORT, BasicUiautomatorServer, _http_request, _limit_device_timeout, reconnect_device
 from uiautomator2.exceptions import ConnectError, HTTPError, HTTPTimeoutError
 
 
@@ -368,3 +368,129 @@ class TestWaitForDevice:
         with patch("uiautomator2.base.reconnect_device", return_value=device) as reconnect:
             assert client._wait_for_device() is device
         reconnect.assert_called_once_with("127.0.0.1:6555", timeout=10)
+
+
+class TestConnectTimeout:
+    """Test the timeout argument of connect() and its plumbing"""
+
+    def test_connect_forwards_port_and_timeout(self):
+        from uiautomator2 import connect
+
+        with patch("uiautomator2.connect_usb") as connect_usb:
+            connect("127.0.0.1:6555", port=9009, timeout=5)
+        connect_usb.assert_called_once_with("127.0.0.1:6555", port=9009, timeout=5)
+
+    def test_connect_usb_forwards_timeout_to_device(self):
+        from uiautomator2 import connect_usb
+
+        with patch("uiautomator2.Device") as device_cls:
+            connect_usb("127.0.0.1:6555", timeout=5)
+        device_cls.assert_called_once_with("127.0.0.1:6555", port=DEFAULT_SERVER_PORT, timeout=5)
+
+    def test_base_client_uses_timeout_for_wait_and_startup(self):
+        from uiautomator2.base import _BaseClient
+
+        device = Mock()
+        with patch("uiautomator2.base.reconnect_device", return_value=device) as reconnect, \
+                patch.object(BasicUiautomatorServer, "__init__", return_value=None) as init:
+            client = _BaseClient("127.0.0.1:6555", port=9009, timeout=5)
+        reconnect.assert_called_once_with("127.0.0.1:6555", timeout=5)
+        init.assert_called_once_with(client, dev=device, device_server_port=9009, timeout=5)
+
+    @pytest.mark.parametrize("timeout", [0, -1])
+    def test_base_client_rejects_non_positive_timeout(self, timeout):
+        from uiautomator2.base import _BaseClient
+
+        with pytest.raises(ValueError):
+            _BaseClient("127.0.0.1:6555", timeout=timeout)
+
+
+def make_real_adb_device():
+    """An AdbDevice instance with a mock adb client, without constructor IO"""
+    dev = object.__new__(adbutils.AdbDevice)
+    client = Mock()
+    conn = Mock()
+    conn.conn = Mock()
+    conn.read_until_close.return_value = "ok"
+    client.make_connection.return_value = conn
+    dev._client = client
+    dev._serial = "127.0.0.1:6555"
+    dev._transport_id = 1
+    dev._properties = {}
+    dev._features = set()
+    return dev, client, conn
+
+
+class TestForcedAdbTimeout:
+    """Test adb transport timeout limiting during connection setup"""
+
+    def test_wrapper_caps_adb_device_methods_without_mutating_original(self):
+        dev, client, conn = make_real_adb_device()
+        with _limit_device_timeout(dev, 2) as limited:
+            assert limited is not dev
+            limited.open_transport(timeout=600)
+            assert client.make_connection.call_args == (( ), {"timeout": 2})
+
+            assert limited.shell(["rm", "-rf", "/data/local/tmp/x"], timeout=600) == "ok"
+            assert client.make_connection.call_args == ((), {"timeout": 2})
+            conn.conn.settimeout.assert_called_once_with(2)
+
+        assert "open_transport" not in dev.__dict__
+        assert "shell" not in dev.__dict__
+        assert "shell2" not in dev.__dict__
+
+    def test_clones_are_independent_for_nested_contexts(self):
+        dev, client, _ = make_real_adb_device()
+        with _limit_device_timeout(dev, 2) as first, _limit_device_timeout(dev, 5) as second:
+            assert first is not second
+            first.open_transport()
+            assert client.make_connection.call_args == ((), {"timeout": 2})
+            second.open_transport()
+            assert client.make_connection.call_args == ((), {"timeout": 5})
+
+    def test_non_positive_timeout_is_rejected(self):
+        dev, _, _ = make_real_adb_device()
+        with pytest.raises(ValueError):
+            with _limit_device_timeout(dev, 0):
+                pass
+
+
+class TestReconnectRetries:
+    def test_remote_device_retries_transient_adb_connect(self):
+        adb = Mock()
+        adb.device_list.return_value = []
+        device = Mock()
+        adb.device.return_value = device
+        adb.connect.side_effect = [adbutils.AdbTimeout("connect timed out"), "connected"]
+
+        with patch("adbutils.adb", adb), patch("uiautomator2.core.time.sleep"):
+            assert reconnect_device("127.0.0.1:6555", timeout=5) is device
+        assert adb.connect.call_count == 2
+        assert adb.connect.call_args_list[0] == (("127.0.0.1:6555",), {"timeout": 1.0})
+        assert adb.wait_for.call_args == (("127.0.0.1:6555",), {"timeout": 1.0})
+
+    def test_force_reconnects_remote_device_still_listed_as_online(self):
+        adb = Mock()
+        adb.device_list.return_value = [Mock(serial="127.0.0.1:6555")]
+        device = Mock()
+        adb.device.return_value = device
+
+        with patch("adbutils.adb", adb):
+            assert reconnect_device("127.0.0.1:6555", timeout=5, force=True) is device
+        adb.disconnect.assert_called_once_with("127.0.0.1:6555")
+        adb.connect.assert_called_once_with("127.0.0.1:6555", timeout=1.0)
+        adb.wait_for.assert_called_once_with("127.0.0.1:6555", timeout=1.0)
+
+    def test_start_uiautomator_timeout_forces_reconnect(self, mock_server):
+        server, mock_dev = mock_server
+        server._connect_timeout = 5
+        mock_dev.serial = "127.0.0.1:6555"
+        new_dev = Mock()
+        new_dev.serial = "127.0.0.1:6555"
+        server._setup_apk = Mock(side_effect=[socket.timeout("timed out"), None])
+
+        with patch("uiautomator2.core.reconnect_device", return_value=new_dev) as reconnect, \
+                patch.object(server, "_check_alive", return_value=True):
+            server.start_uiautomator()
+        reconnect.assert_called_once_with("127.0.0.1:6555", timeout=5, force=True)
+        assert server._dev is new_dev

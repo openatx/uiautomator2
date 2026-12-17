@@ -22,29 +22,39 @@ class _BaseClient(BasicUiautomatorServer):
     提供最基础的控制类，这个类暂时先不公开吧
     """
 
-    def __init__(self, serial: Optional[Union[str, adbutils.AdbDevice]] = None, *, port: int = DEFAULT_SERVER_PORT):
+    def __init__(self, serial: Optional[Union[str, adbutils.AdbDevice]] = None, *,
+                 port: int = DEFAULT_SERVER_PORT, timeout: Optional[float] = None):
         """
         Args:
             serial: device serialno
             port: uiautomator2 server port on device
+            timeout: seconds to wait for the device and bound adb operations
+                while connecting, defaults to 10 seconds
         """
         check_port(port)
+        if timeout is None:
+            timeout = 10
+        if timeout <= 0:
+            raise ValueError(f"timeout must be > 0, got {timeout}")
         if isinstance(serial, adbutils.AdbDevice):
             self.__serial = serial.serial
             self._dev = serial
         else:
             self.__serial = serial
-            self._dev = self._wait_for_device()
+            self._dev = self._wait_for_device(timeout=timeout)
         self._debug = False
-        BasicUiautomatorServer.__init__(self, dev=self._dev, device_server_port=port)
+        BasicUiautomatorServer.__init__(self, dev=self._dev, device_server_port=port, timeout=timeout)
     
     @property
     def _serial(self) -> str:
         return self.__serial
     
-    def _wait_for_device(self, timeout=10) -> adbutils.AdbDevice:
+    def _wait_for_device(self, timeout: Optional[float] = 10) -> adbutils.AdbDevice:
         """
         wait for device came online, if device is remote, reconnect every 1s
+
+        Args:
+            timeout: seconds to wait for the device, defaults to 10
 
         Returns:
             adbutils.AdbDevice
@@ -52,6 +62,8 @@ class _BaseClient(BasicUiautomatorServer):
         Raises:
             ConnectError
         """
+        if timeout is None:
+            timeout = 10
         return reconnect_device(self._serial, timeout=timeout)
 
     @property
