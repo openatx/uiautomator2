@@ -1041,6 +1041,15 @@ def test_display_send_keys_non_ascii_uses_action_set_text_without_click(d, fake)
     assert text == "你好"
 
 
+def test_display_send_keys_control_chars_use_action_set_text(d, fake):
+    disp = d.display(5)
+    disp.send_keys("a\nb")
+    assert disp(className="android.widget.EditText").get_text() == "a\nb"
+    assert fake.rpc_calls_of("sendText") == []
+    assert fake.last_rpc("click") is None
+    assert fake.last_rpc("setText")[1] == "a\nb"
+
+
 def test_display_send_keys_falls_back_to_action_set_text_when_send_text_fails(
         d, fake, monkeypatch):
     disp = d.display(5)

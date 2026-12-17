@@ -648,8 +648,7 @@ class _Device(_BaseClient):
 
         On a secondary display the field is cleared with ACTION_SET_TEXT
         without clicking it, so the main display keeps its keyboard and input
-        focus. Use ``send_text`` for ASCII text that must not disturb the main
-        display's IME state at all.
+        focus. ``xpath.set_text`` reuses this path.
         """
         _validate_display_id(display_id)
         if display_id:
@@ -663,18 +662,20 @@ class _Device(_BaseClient):
         Args:
             text: input text
             display_id (int): target display. The global IME cannot target a
-                display. On a secondary display a focused field receives ASCII
-                text through directed key events (the same path as
-                ``send_text``), which neither focuses an EditText nor starts an
-                IME session, so the main display keeps its keyboard. Non-ASCII
-                text and an unfocused fallback EditText use ACTION_SET_TEXT
-                without clicking/focusing the field. Use ``send_text`` when the
-                main display must keep its keyboard and only ASCII is needed.
+                display. On a secondary display a focused field receives
+                printable ASCII text through directed key events (the same path
+                as ``send_text``), which neither focuses an EditText nor starts
+                an IME session, so the main display keeps its keyboard.
+                Non-ASCII text, control characters and an unfocused fallback
+                EditText use ACTION_SET_TEXT without clicking/focusing the
+                field. Use ``send_text`` when the main display must keep its
+                keyboard and only ASCII is needed.
         """
         _validate_display_id(display_id)
         if display_id:
             field = self._display_text_field(display_id)
-            if isinstance(text, str) and text.isascii() and field.selector.get("focused"):
+            if (isinstance(text, str) and text.isascii() and text.isprintable()
+                    and field.selector.get("focused")):
                 # set_text() replaces the field content; mirror that with a
                 # no-focus clear followed by targeted key events. If key
                 # injection is unavailable (Android <13 target uid, old apk,
