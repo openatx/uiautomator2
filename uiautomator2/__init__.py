@@ -914,6 +914,16 @@ _RESUMED_ACTIVITY_RE = re.compile(
     r'(?P<package>[^\s/]+)/(?P<activity>[^\s}]+)')
 _PROCESS_RECORD_RE = re.compile(
     r'app=ProcessRecord\{[ \t]*[0-9a-f]+[ \t]+(?P<pid>\d+):(?P<process>[^\s/]+)')
+# `dumpsys window displays` prints one section per display, each with focus
+# lines. Android 15+ no longer prints them in `dumpsys window windows`.
+_WINDOW_DISPLAY_SECTION_RE = re.compile(
+    r'(?m)^[ \t]*Display: mDisplayId=(?P<id>\d+)[^\n]*')
+_WINDOW_FOCUS_RE = re.compile(
+    r'(?m)^[ \t]*mCurrentFocus=Window\{[ \t]*[0-9a-f]+[ \t]+(?:u-?\d+[ \t]+)?'
+    r'(?P<package>[^\s/}]+)/(?P<activity>[^\s}]+)\}')
+_FOCUSED_APP_RE = re.compile(
+    r'(?m)^[ \t]*mFocusedApp=[^\n]*?ActivityRecord\{[ \t]*[0-9a-f]+[ \t]+'
+    r'(?:u-?\d+[ \t]+)?(?P<package>[^\s/}]+)/(?P<activity>[^\s}]+)')
 
 
 def _parse_resumed_activity(text: str) -> Optional[Dict[str, Any]]:
@@ -985,6 +995,33 @@ def _parse_foreground_app(output: str) -> Optional[Dict[str, Any]]:
     return _parse_resumed_activity(output)
 
 
+def _parse_window_focus(output: str) -> Optional[Dict[str, Any]]:
+    """Return the focused app from `dumpsys window displays` output.
+
+    Prefer the primary display's section, and fall back from mCurrentFocus to
+    mFocusedApp when a system window such as the notification shade holds focus.
+    """
+    matches = list(_WINDOW_DISPLAY_SECTION_RE.finditer(output))
+    sections = []
+    for index, m in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(output)
+        sections.append((int(m.group('id')), output[m.end():end]))
+    if sections:
+        section = next((text for display_id, text in sections if display_id == 0), sections[0][1])
+    else:
+        section = output
+
+    for regex in (_WINDOW_FOCUS_RE, _FOCUSED_APP_RE):
+        m = regex.search(section)
+        if m:
+            return {
+                'package': m.group('package'),
+                'activity': m.group('activity'),
+                'pid': 0,
+            }
+    return None
+
+
 class _AppMixIn(AbstractShell):
     _device_server_port: int  # must be provided by BasicUiautomatorServer in the MRO
 
@@ -1042,6 +1079,14 @@ class _AppMixIn(AbstractShell):
         # activity manager's visible task instead.
         output = self.shell(['dumpsys', 'activity', 'activities']).output
         info = _parse_foreground_app(output)
+        if info:
+            return info
+
+        # adbutils reads `dumpsys window windows`, whose focus lines were
+        # removed on Android 15. Read the display contents section directly
+        # before falling back to adbutils for devices with unusual output.
+        output = self.shell(['dumpsys', 'window', 'displays']).output
+        info = _parse_window_focus(output)
         if info:
             return info
 

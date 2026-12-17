@@ -1,0 +1,5 @@
+WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)
+  Display: mDisplayId=0 rootTasks=3
+    init=1344x2992 480dpi cur=1344x2992 app=1344x2992 rng=1344x1344-2992x2992
+    mCurrentFocus=Window{1273c5d u0 NotificationShade}
+    mFocusedApp=ActivityRecord{29617218 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t2}
