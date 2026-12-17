@@ -571,7 +571,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.long_press("back")
     screen.send_text("hello")            # key events, no IME focus
     screen.send_keys("hello")            # ASCII key events; non-ASCII ACTION_SET_TEXT
-    screen.send_action("search")         # directed editor action, no IME switch
+    screen.send_action()                 # default editor action, no IME switch
     screen.swipe_ext("up")               # swipe stays on display 5
     screen.ime_window()                  # None: no IME window on display 5
     d.ime_window(0)                      # keyboard bounds on the main display
@@ -642,9 +642,11 @@ Note: click, swipe, drag operations support percentage position values. Example:
     first `EditText` on that screen with ACTION_SET_TEXT without clicking it.
     `screen(className="android.widget.EditText").set_text(...)` also works
     directly because ACTION_SET_TEXT does not require focus and the server
-    skips the focus click on a secondary display. `send_action(...)` on a
-    display uses a directed editor key instead of switching the global default
-    IME, and `swipe_ext` / `xpath.scroll_to` stay on the display handle.
+    skips the focus click on a secondary display. `send_action()` on a
+    display uses a directed editor key for the field's default action instead
+    of switching the global default IME; explicit action codes cannot be
+    carried by key injection and are rejected on a secondary display.
+    `swipe_ext` / `xpath.scroll_to` stay on the display handle.
 
     `app_stop(package)` is still package-level: Android only has `--display`
     for starting an activity, not for force-stopping a package. When a display
@@ -1048,6 +1050,7 @@ d.clear_text() # Clear all content in the input field
 # Automatically performs Enter, Search, etc., based on input field requirements. Added in version 3.1
 d.send_action()
 # Can also specify the IME action, e.g., d.send_action("search"). Supports go, search, send, next, done, previous.
+# Explicit codes are process-wide AdbKeyboard actions; a display handle only supports send_action() / 0.
 
 d.hide_keyboard() # Hide the soft keyboard
 ```

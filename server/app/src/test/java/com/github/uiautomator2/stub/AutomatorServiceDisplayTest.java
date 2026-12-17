@@ -369,7 +369,7 @@ public class AutomatorServiceDisplayTest {
         assertTrue(invokeJsonRpc(rpc, "longPressKey", "[\"back\",5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "longPressKeyCode", "[4,5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "sendText", "[\"hello\",5]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "sendAction", "[3,5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "sendAction", "[0,5]").get("result").asBoolean());
         assertEquals(1600, invokeJsonRpc(rpc, "getImeWindow", "[0]")
                 .get("result").get(3).asInt());
 
@@ -377,9 +377,32 @@ public class AutomatorServiceDisplayTest {
                 "longPressKey:back,5",
                 "longPressKeyCode:4,5",
                 "sendText:hello,5",
-                "sendAction:3,5",
+                "sendAction:0,5",
                 "getImeWindow:0"
         ), service.calls);
+    }
+
+    @Test
+    public void setTextClicksOnlyTheDefaultDisplay() {
+        List<String> calls = new ArrayList<>();
+        DisplayTextSetter.Node node = new DisplayTextSetter.Node() {
+            @Override
+            public void click() {
+                calls.add("click");
+            }
+
+            @Override
+            public void setText(String text) {
+                calls.add("setText:" + text);
+            }
+        };
+
+        assertTrue(DisplayTextSetter.setText(5, node, "hello"));
+        assertEquals(Arrays.asList("setText:hello"), calls);
+
+        calls.clear();
+        assertTrue(DisplayTextSetter.setText(0, node, "hello"));
+        assertEquals(Arrays.asList("click", "setText:hello"), calls);
     }
 
     @Test

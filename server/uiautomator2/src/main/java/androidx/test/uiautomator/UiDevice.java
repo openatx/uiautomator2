@@ -586,9 +586,9 @@ public class UiDevice implements Searchable {
     }
 
     /**
-     * Performs the focused editor's IME action on the specified display.
+     * Performs the focused editor's default IME action on the specified display.
      *
-     * @param action EditorInfo action code, 0 for the field's default action
+     * @param action must be 0 for the field's default action
      * @param displayId the target display ID
      * @param targetUid uid of the app focused on that display, or -1 when unknown
      * @return true when the editor action key was delivered

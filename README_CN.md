@@ -560,7 +560,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.long_press("back")
     screen.send_text("hello")            # 按键注入，不聚焦、不弹输入法
     screen.send_keys("hello")            # ASCII 按键注入；非 ASCII 用 ACTION_SET_TEXT
-    screen.send_action("search")         # 定向输入法动作，不切换全局输入法
+    screen.send_action()                 # 默认输入法动作，不切换全局输入法
     screen.swipe_ext("up")               # 滑动留在屏幕 5
     screen.ime_window()                  # None：屏幕 5 没有输入法窗口
     d.ime_window(0)                      # 主屏键盘矩形
@@ -617,7 +617,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     第一个 `EditText` 的 ACTION_SET_TEXT，且不点击输入框。
     `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，
     因为 ACTION_SET_TEXT 不要求焦点，server 在副屏上会跳过聚焦点击。
-    `send_action(...)` 在副屏走定向输入法按键，不切换全局默认输入法；
+    `send_action()` 在副屏走定向输入法按键，执行输入框默认动作，不切换全局
+    默认输入法；按键注入无法携带具体 action code，显式动作码在副屏会被拒绝。
     `swipe_ext` 和 `xpath.scroll_to` 也都会留在该屏幕。
 
     `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
@@ -990,6 +991,7 @@ d.clear_text() # 清除输入框所有内容
 
 d.send_action() # 根据输入框的需求，自动执行回车、搜索等指令, Added in version 3.1
 # 也可以指定发送的输入法action, eg: d.send_action("search") 支持 go, search, send, next, done, previous
+# 显式动作码走全局 AdbKeyboard，屏幕句柄只支持 send_action() / 0
 
 d.hide_keyboard() # 隐藏输入法
 ```

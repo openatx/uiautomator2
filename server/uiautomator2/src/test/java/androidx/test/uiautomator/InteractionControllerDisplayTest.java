@@ -269,7 +269,7 @@ public class InteractionControllerDisplayTest {
             }
         };
 
-        assertTrue(controller.sendAction(3, 5, 10123));
+        assertTrue(controller.sendAction(0, 5, 10123));
         assertEquals(Arrays.asList(
                 "display:5:flags:" + KeyEvent.FLAG_EDITOR_ACTION,
                 "targeted:10123",
@@ -283,8 +283,16 @@ public class InteractionControllerDisplayTest {
         KeyTraceController controller = new KeyTraceController();
         controller.targetedSucceeds = false;
 
-        assertFalse(controller.sendAction(3, 5, 10123));
+        assertFalse(controller.sendAction(0, 5, 10123));
         assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void sendActionRejectsNonZeroActionCodes() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertFalse(controller.sendAction(3, 5, 10123));
+        assertTrue(controller.trace.isEmpty());
     }
 
     @Test

@@ -458,14 +458,16 @@ public interface AutomatorService {
     boolean sendText(String text, int displayId);
 
     /**
-     * Performs the focused editor's IME action on the specified display
-     * without switching the global input method.
+     * Performs the focused editor's default IME action on the specified
+     * display without switching the global input method.
      *
-     * The action is delivered as a directed editor key to the app focused on
-     * that display (the same key an IME would send for its action button), so
-     * an active IME on the default display is not rebound or dismissed.
+     * The default action is delivered as a directed editor key to the app
+     * focused on that display (the same key an IME would send for its action
+     * button), so an active IME on the default display is not rebound or
+     * dismissed. Key injection cannot carry an arbitrary action code, so only
+     * action 0 is accepted; other codes return false.
      *
-     * @param action    EditorInfo action code, 0 for the field's default action
+     * @param action    must be 0 for the field's default action
      * @param displayId target display ID
      * @return true when the key was delivered to the target display
      */

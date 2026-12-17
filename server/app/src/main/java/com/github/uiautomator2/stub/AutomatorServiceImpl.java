@@ -740,16 +740,24 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
-     * Performs the focused editor's IME action on one display without
+     * Performs the focused editor's default IME action on one display without
      * switching the global default input method.
      *
-     * The action is injected as an editor key targeted at the display's
-     * focused app, so the main display's IME client (and keyboard) is left
-     * alone. On Android 13+ the target uid is required: when it cannot be
-     * resolved this answers false instead of injecting elsewhere.
+     * The default action is injected as an editor key targeted at the
+     * display's focused app, so the main display's IME client (and keyboard) is
+     * left alone. Key injection cannot carry an arbitrary EditorInfo action
+     * code, so only action 0 is accepted; other codes are rejected instead of
+     * silently running the field's default action. On Android 13+ the target
+     * uid is required: when it cannot be resolved this answers false instead
+     * of injecting elsewhere.
      */
     @Override
     public boolean sendAction(int action, int displayId) {
+        if (action != 0) {
+            Ln.w("sendAction on display " + displayId
+                    + " only supports the default editor action (0), got " + action);
+            return false;
+        }
         Integer targetUid = getKeyTargetUid(displayId);
         if (targetUid == null) {
             return false;
@@ -1092,15 +1100,21 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean setText(Selector obj, String text) throws UiObjectNotFoundException {
         try {
-            UiObject2 obj2 = obj.toUiObject2();
+            final UiObject2 obj2 = obj.toUiObject2();
             if (obj2 == null) {
                 return findObject(obj).setText(text);
             }
-            if (obj.getDisplayId() == Display.DEFAULT_DISPLAY) {
-                obj2.click();
-            }
-            obj2.setText(text);
-            return true;
+            return DisplayTextSetter.setText(obj.getDisplayId(), new DisplayTextSetter.Node() {
+                @Override
+                public void click() {
+                    obj2.click();
+                }
+
+                @Override
+                public void setText(String value) {
+                    obj2.setText(value);
+                }
+            }, text);
         } catch (NullPointerException | StaleObjectException e) {
             return findObject(obj).setText(text);
         }

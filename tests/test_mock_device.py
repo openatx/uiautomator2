@@ -1041,6 +1041,31 @@ def test_display_send_keys_non_ascii_uses_action_set_text_without_click(d, fake)
     assert text == "你好"
 
 
+def test_display_send_keys_falls_back_to_action_set_text_when_send_text_fails(
+        d, fake, monkeypatch):
+    disp = d.display(5)
+    monkeypatch.setattr(u2._Device, "send_text", lambda self, text, display_id=0: False)
+
+    assert disp.send_keys("hello") is True
+    assert disp(className="android.widget.EditText").get_text() == "hello"
+    assert fake.last_rpc("setText")[1] == "hello"
+    assert fake.last_rpc("click") is None
+
+
+def test_display_send_keys_falls_back_when_send_text_rpc_is_missing(
+        d, fake, monkeypatch):
+    disp = d.display(5)
+
+    def missing_send_text(self, text, display_id=0):
+        raise RPCUnknownError("sendText is not supported; upgrade u2.apk")
+
+    monkeypatch.setattr(u2._Device, "send_text", missing_send_text)
+    assert disp.send_keys("hello") is True
+    assert disp(className="android.widget.EditText").get_text() == "hello"
+    assert fake.last_rpc("setText")[1] == "hello"
+    assert fake.last_rpc("click") is None
+
+
 def test_display_swipe_ext_targets_its_display(d, fake):
     disp = d.display(5)
     disp.swipe_ext("up")
@@ -1058,14 +1083,17 @@ def test_display_xpath_scroll_to_targets_its_display(d, fake):
 
 def test_display_send_action_uses_directed_rpc_without_switching_ime(d, fake):
     disp = d.display(5)
-    assert disp.send_action("search") is True
-    assert fake.last_rpc("sendAction") == [3, 5]
-    assert disp.send_action("done") is True
-    assert fake.last_rpc("sendAction") == [6, 5]
     assert disp.send_action() is True
     assert fake.last_rpc("sendAction") == [0, 5]
-    assert d.send_action("go", display_id=5) is True
-    assert fake.last_rpc("sendAction") == [2, 5]
+    assert disp.send_action(0) is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+    assert d.send_action(None, display_id=5) is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+
+    for code in ("search", "done", "go", 3, 6, True):
+        with pytest.raises(ValueError, match="default editor action"):
+            disp.send_action(code)
+    assert len(fake.rpc_calls_of("sendAction")) == 3
 
     assert not any(call[:2] == ["ime", "set"] for call in fake.shell_calls)
     assert fake.broadcasts == []
@@ -1084,9 +1112,7 @@ def test_display_send_action_reports_old_apk(d, monkeypatch):
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
     with pytest.raises(RPCUnknownError, match="upgrade"):
-        d.display(5).send_action("search")
-    with pytest.raises(ValueError, match="send_action"):
-        d.display(5).send_action("unknown")
+        d.display(5).send_action()
 
 
 def test_display_handle_app_start_adds_display_option(d, fake):

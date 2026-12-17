@@ -2,8 +2,9 @@
 
 ## 0.5.7
 
-* `sendAction` jsonrpc method: perform the focused editor's IME action on a
-  display as a directed editor key, without switching the global default IME
+* `sendAction` jsonrpc method: perform the focused editor's default IME action
+  (action 0 only; other codes are rejected) on a display as a directed editor
+  key, without switching the global default IME
 * `setText` on a secondary display no longer clicks the field before
   ACTION_SET_TEXT (which focused the field and stole the main display's active
   IME session / dismissed its keyboard)

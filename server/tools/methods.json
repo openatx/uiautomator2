@@ -372,7 +372,7 @@
     {
       "name": "sendAction",
       "category": "uidevice",
-      "description": "Performs the focused editor's IME action on the specified display without switching the global input method.",
+      "description": "Performs the focused editor's default IME action (action must be 0) on the specified display without switching the global input method.",
       "params": [
         { "name": "action", "type": "int" },
         { "name": "displayId", "type": "int" }

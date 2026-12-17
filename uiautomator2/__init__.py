@@ -676,9 +676,18 @@ class _Device(_BaseClient):
             field = self._display_text_field(display_id)
             if isinstance(text, str) and text.isascii() and field.selector.get("focused"):
                 # set_text() replaces the field content; mirror that with a
-                # no-focus clear followed by targeted key events.
+                # no-focus clear followed by targeted key events. If key
+                # injection is unavailable (Android <13 target uid, old apk,
+                # mapping failure), restore the full text with ACTION_SET_TEXT
+                # instead of leaving the cleared field empty.
                 field.set_text(None)
-                return self.send_text(text, display_id)
+                try:
+                    ok = self.send_text(text, display_id)
+                except RPCUnknownError:
+                    ok = False
+                if ok:
+                    return True
+                return field.set_text(text)
             return field.set_text(text)
         # 使用el =self(focused=True); el.set_text(el.get_text()+text)不可取
         # 因为placeholder中的文字也会加进去
@@ -736,33 +745,27 @@ class _Device(_BaseClient):
     def send_action(self, code: Union[str, int] = None, display_id: int = 0):
         """Perform the focused editor's IME action.
 
-        On display 0 this keeps the legacy AdbKeyboard broadcast. On a
-        secondary display the action is injected as a directed editor key at
-        that display's focused app instead, so the global default input method
-        is not switched and the main display's keyboard stays untouched.
+        On display 0 this keeps the legacy AdbKeyboard broadcast and accepts
+        explicit action codes. On a secondary display only the default action
+        (``None`` or ``0``) is supported: it is injected as a directed editor
+        key at that display's focused app, so the global input method is not
+        switched and the main display's keyboard stays untouched. Key injection
+        cannot carry an arbitrary EditorInfo action code, so non-zero codes are
+        rejected instead of silently running the field's default action.
 
         Args:
             code (str or int): input method editor action, e.g. "search" or 3
+                (only ``None``/``0`` on a secondary display)
             display_id (int): target display
         """
         _validate_display_id(display_id)
         if not display_id:
             return InputMethodMixIn.send_action(self, code)
-        __alias = {
-            "go": 2,
-            "search": 3,
-            "send": 4,
-            "next": 5,
-            "done": 6,
-            "previous": 7,
-        }
-        if isinstance(code, str):
-            code = __alias.get(code, code)
-        if not code:
-            code = 0
-        if isinstance(code, bool) or not isinstance(code, int):
-            raise ValueError(f"Unsupported send_action code: {code!r}")
-        return self._display_rpc("sendAction", code, display_id)
+        if code not in (None, 0, "") or isinstance(code, bool):
+            raise ValueError(
+                "send_action on a secondary display only supports the default "
+                f"editor action (0), got {code!r}")
+        return self._display_rpc("sendAction", 0, display_id)
 
     def send_text(self, text: str, display_id: int = 0) -> bool:
         """Type text with key events instead of an IME.
@@ -1710,7 +1713,12 @@ class DisplayProxy:
         return self._device.send_text(text, display_id=self.display_id)
 
     def send_action(self, code: Union[str, int] = None):
-        """Perform the focused editor's IME action on this display."""
+        """Perform this display's focused editor default IME action.
+
+        Explicit action codes are only supported on display 0; on a secondary
+        display only ``None``/``0`` is accepted and the global IME is not
+        switched.
+        """
         return self._device.send_action(code, display_id=self.display_id)
 
     @property
