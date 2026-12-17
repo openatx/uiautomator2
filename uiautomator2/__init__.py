@@ -623,7 +623,13 @@ class _Device(_BaseClient):
         self.jsonrpc.setClipboard(label, text)
     
     def _display_text_field(self, display_id: int) -> UiObject:
-        """Return an editable node on display_id, focusing a fallback field."""
+        """Return an editable node on display_id without clicking it.
+
+        ACTION_SET_TEXT works without focus. Clicking a field on a secondary
+        display would request input focus and verify the field as a text
+        target, which steals the active IME session from the main display and
+        dismisses its keyboard.
+        """
         display = self.display(display_id)
         field = display(focused=True)
         if field.exists:
@@ -635,13 +641,15 @@ class _Device(_BaseClient):
                 "data": f"display {display_id} has no focused editable node or EditText",
                 "method": "send_keys",
             })
-        # ACTION_SET_TEXT works without focus, but a click mirrors the default
-        # send_keys target and lets the app bring up its keyboard.
-        field.click()
         return field
 
     def clear_text(self, display_id: int = 0):
-        """ clear input text """
+        """Clear the focused input text.
+
+        On a secondary display the field is cleared with ACTION_SET_TEXT
+        without clicking it, so the main display keeps its keyboard and input
+        focus. ``xpath.set_text`` reuses this path.
+        """
         _validate_display_id(display_id)
         if display_id:
             return self._display_text_field(display_id).set_text(None)
@@ -654,15 +662,34 @@ class _Device(_BaseClient):
         Args:
             text: input text
             display_id (int): target display. The global IME cannot target a
-                display, so a secondary display writes ACTION_SET_TEXT to its
-                focused editable node, falling back to the first EditText on
-                that display. That can focus the field and ask the platform to
-                show the keyboard on the physical display; send_text() types
-                with key events instead and never opens an IME.
+                display. On a secondary display a focused field receives
+                printable ASCII text through directed key events (the same path
+                as ``send_text``), which neither focuses an EditText nor starts
+                an IME session, so the main display keeps its keyboard.
+                Non-ASCII text, control characters and an unfocused fallback
+                EditText use ACTION_SET_TEXT without clicking/focusing the
+                field. Use ``send_text`` when the main display must keep its
+                keyboard and only ASCII is needed.
         """
         _validate_display_id(display_id)
         if display_id:
-            return self._display_text_field(display_id).set_text(text)
+            field = self._display_text_field(display_id)
+            if (isinstance(text, str) and text.isascii() and text.isprintable()
+                    and field.selector.get("focused")):
+                # set_text() replaces the field content; mirror that with a
+                # no-focus clear followed by targeted key events. If key
+                # injection is unavailable (Android <13 target uid, old apk,
+                # mapping failure), restore the full text with ACTION_SET_TEXT
+                # instead of leaving the cleared field empty.
+                field.set_text(None)
+                try:
+                    ok = self.send_text(text, display_id)
+                except RPCUnknownError:
+                    ok = False
+                if ok:
+                    return True
+                return field.set_text(text)
+            return field.set_text(text)
         # 使用el =self(focused=True); el.set_text(el.get_text()+text)不可取
         # 因为placeholder中的文字也会加进去
         previous = self.clipboard
@@ -715,6 +742,31 @@ class _Device(_BaseClient):
             return self._display_rpc("pressKey", str(v).lower(), display_id)
         self.shell("input keyevent " + str(v).upper())
         return None
+
+    def send_action(self, code: Union[str, int] = None, display_id: int = 0):
+        """Perform the focused editor's IME action.
+
+        On display 0 this keeps the legacy AdbKeyboard broadcast and accepts
+        explicit action codes. On a secondary display only the default action
+        (``None`` or ``0``) is supported: it is injected as a directed editor
+        key at that display's focused app, so the global input method is not
+        switched and the main display's keyboard stays untouched. Key injection
+        cannot carry an arbitrary EditorInfo action code, so non-zero codes are
+        rejected instead of silently running the field's default action.
+
+        Args:
+            code (str or int): input method editor action, e.g. "search" or 3
+                (only ``None``/``0`` on a secondary display)
+            display_id (int): target display
+        """
+        _validate_display_id(display_id)
+        if not display_id:
+            return InputMethodMixIn.send_action(self, code)
+        if code not in (None, 0, "") or isinstance(code, bool):
+            raise ValueError(
+                "send_action on a secondary display only supports the default "
+                f"editor action (0), got {code!r}")
+        return self._display_rpc("sendAction", 0, display_id)
 
     def send_text(self, text: str, display_id: int = 0) -> bool:
         """Type text with key events instead of an IME.
@@ -779,8 +831,9 @@ class _Device(_BaseClient):
         IME client rebinds there, stealing input focus from the main screen.
         Policy ``DISPLAY_IME_POLICY_HIDE`` refuses the IME on the display, so
         the keyboard never appears and the main screen keeps its input focus.
-        Text still goes in: ``send_keys`` writes ``ACTION_SET_TEXT`` without a
-        keyboard.
+        Text still goes in: ``send_keys`` types ASCII with directed key events
+        and falls back to ACTION_SET_TEXT (without clicking/focusing the field)
+        for non-ASCII text, so no keyboard is requested.
 
         Args:
             display_id (int): target display; display 0 is rejected because
@@ -1498,7 +1551,9 @@ class Device(_Device, _AppMixIn, _PluginMixIn, InputMethodMixIn, _DeprecatedMixI
             text: input text
             clear: clear text before input
             display_id (int): target display. Secondary displays bypass the
-                global IME and set the text on that display's focused node.
+                global IME: ASCII goes to a focused node as directed key
+                events, non-ASCII or an unfocused fallback uses ACTION_SET_TEXT
+                without clicking the field.
         """
         _validate_display_id(display_id)
         if clear:
@@ -1657,6 +1712,20 @@ class DisplayProxy:
 
     def send_text(self, text: str) -> bool:
         return self._device.send_text(text, display_id=self.display_id)
+
+    def send_action(self, code: Union[str, int] = None):
+        """Perform this display's focused editor default IME action.
+
+        Explicit action codes are only supported on display 0; on a secondary
+        display only ``None``/``0`` is accepted and the global IME is not
+        switched.
+        """
+        return self._device.send_action(code, display_id=self.display_id)
+
+    @property
+    def swipe_ext(self) -> SwipeExt:
+        """Swipe on this display, see ``Device.swipe_ext``."""
+        return SwipeExt(self)
 
     def ime_window(self) -> Optional[Dict[str, int]]:
         return self._device.ime_window(self.display_id)

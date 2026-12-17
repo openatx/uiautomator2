@@ -486,6 +486,14 @@ class UiObject(object):
         return self.set_text(text)
 
     def set_text(self, text, timeout=None):
+        """Set the field text with ACTION_SET_TEXT.
+
+        ACTION_SET_TEXT does not need focus; for a secondary-display selector
+        the server skips the focus click, so an active IME session on the main
+        display is not interrupted. Use ``Device.send_text`` /
+        ``DisplayProxy.send_text`` when typing ASCII text that must not touch
+        IME state at all.
+        """
         self.must_wait(timeout=timeout)
         if not text:
             return self.jsonrpc.clearTextField(self.selector)
@@ -503,6 +511,7 @@ class UiObject(object):
         return self.get_text()
 
     def clear_text(self, timeout=None):
+        """Clear the field text without clicking/focusing the field."""
         self.must_wait(timeout=timeout)
         return self.set_text(None)
 

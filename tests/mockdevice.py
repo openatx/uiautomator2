@@ -783,8 +783,19 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
                     device.remove_node(node)
                     break
         return True
+    if method == "sendText":
+        text, display_id = params[0], params[1]
+        if text and not text.isascii():
+            return False
+        if display_id != 0:
+            for node in device.nodes(display_id):
+                if node.get("focused") == "true" and node.get("editable") == "true":
+                    node["text"] = node.get("text", "") + (text or "")
+                    break
+        return True
+    if method == "sendAction":
+        return True
     if method in ("pressKey", "pressKeyCode", "longPressKey", "longPressKeyCode",
-                  "sendText",
                   "injectInputEvent", "swipe",
                   "swipePoints", "drag", "dragTo", "flingForward", "flingBackward",
                   "flingToBeginning", "flingToEnd", "scrollForward", "scrollBackward",

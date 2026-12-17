@@ -740,6 +740,32 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
+     * Performs the focused editor's default IME action on one display without
+     * switching the global default input method.
+     *
+     * The default action is injected as an editor key targeted at the
+     * display's focused app, so the main display's IME client (and keyboard) is
+     * left alone. Key injection cannot carry an arbitrary EditorInfo action
+     * code, so only action 0 is accepted; other codes are rejected instead of
+     * silently running the field's default action. On Android 13+ the target
+     * uid is required: when it cannot be resolved this answers false instead
+     * of injecting elsewhere.
+     */
+    @Override
+    public boolean sendAction(int action, int displayId) {
+        if (action != 0) {
+            Ln.w("sendAction on display " + displayId
+                    + " only supports the default editor action (0), got " + action);
+            return false;
+        }
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.sendAction(action, displayId, targetUid);
+    }
+
+    /**
      * Bounds of the input method window on {@code displayId}.
      *
      * A virtual display normally has no IME window (the platform puts it on the
@@ -1059,7 +1085,12 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
-     * Sets the text in an editable field, after clearing the field's content. The UiSelector selector of this object must reference a UI element that is editable. When you call this method, the method first simulates a click() on editable field to set focus. The method then clears the field's contents and injects your specified text into the field. If you want to capture the original contents of the field, call getText() first. You can then modify the text and use this method to update the field.
+     * Sets the text in an editable field, after clearing the field's content.
+     * The UiSelector selector of this object must reference a UI element that
+     * is editable. ACTION_SET_TEXT does not need focus, so the node is not
+     * clicked: clicking a field on a secondary display requests input focus
+     * and steals the main display's active IME session (dismissing its
+     * keyboard). The default display keeps the historical focus click.
      *
      * @param obj  the selector of the UiObject.
      * @param text string to set
@@ -1069,9 +1100,21 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean setText(Selector obj, String text) throws UiObjectNotFoundException {
         try {
-            obj.toUiObject2().click();
-            obj.toUiObject2().setText(text);
-            return true;
+            final UiObject2 obj2 = obj.toUiObject2();
+            if (obj2 == null) {
+                return findObject(obj).setText(text);
+            }
+            return DisplayTextSetter.setText(obj.getDisplayId(), new DisplayTextSetter.Node() {
+                @Override
+                public void click() {
+                    obj2.click();
+                }
+
+                @Override
+                public void setText(String value) {
+                    obj2.setText(value);
+                }
+            }, text);
         } catch (NullPointerException | StaleObjectException e) {
             return findObject(obj).setText(text);
         }
