@@ -904,12 +904,16 @@ public class AutomatorServiceImpl implements AutomatorService {
      * while the client does not need to supply a capture pipeline.
      */
     private static final class VirtualDisplayEntry {
+        final int displayId;
         final VirtualDisplay display;
+        final Object lock = new Object();
         ImageReader surfaceReader;
         HandlerThread drainThread;
+        boolean released;
 
-        VirtualDisplayEntry(VirtualDisplay display, ImageReader surfaceReader,
+        VirtualDisplayEntry(int displayId, VirtualDisplay display, ImageReader surfaceReader,
                 HandlerThread drainThread) {
+            this.displayId = displayId;
             this.display = display;
             this.surfaceReader = surfaceReader;
             this.drainThread = drainThread;
@@ -948,15 +952,27 @@ public class AutomatorServiceImpl implements AutomatorService {
         }
     }
 
-    private static boolean releaseEntry(VirtualDisplayEntry entry) {
+    private static boolean releaseEntry(int displayId, VirtualDisplayEntry entry) {
+        ImageReader reader;
+        HandlerThread thread;
         boolean released = false;
-        try {
-            entry.display.release();
-            released = true;
-        } catch (Throwable t) {
-            Ln.w("Cannot release virtual display", t);
+        synchronized (entry.lock) {
+            if (entry.released) {
+                return false;
+            }
+            entry.released = true;
+            reader = entry.surfaceReader;
+            thread = entry.drainThread;
+            entry.surfaceReader = null;
+            entry.drainThread = null;
+            try {
+                entry.display.release();
+                released = true;
+            } catch (Throwable t) {
+                Ln.w("Cannot release virtual display " + displayId, t);
+            }
         }
-        closeSurfaceReader(entry.surfaceReader, entry.drainThread);
+        closeSurfaceReader(reader, thread);
         return released;
     }
 
@@ -1068,11 +1084,11 @@ public class AutomatorServiceImpl implements AutomatorService {
                 closeSurfaceReader(surfaceReader, drainThread);
                 return -1;
             }
-            entry = new VirtualDisplayEntry(display, surfaceReader, drainThread);
+            entry = new VirtualDisplayEntry(displayId, display, surfaceReader, drainThread);
             VirtualDisplayEntry previous = virtualDisplays.put(displayId, entry);
             if (previous != null) {
                 Ln.w("Replacing stale virtual display " + displayId);
-                releaseEntry(previous);
+                releaseEntry(displayId, previous);
             }
             if (imePolicy != VirtualDisplaySetup.NO_IME_POLICY
                     && !setDisplayImePolicy(displayId, imePolicy)) {
@@ -1085,8 +1101,8 @@ public class AutomatorServiceImpl implements AutomatorService {
         } catch (Throwable t) {
             Ln.w("Cannot create virtual display " + name, t);
             if (entry != null) {
-                virtualDisplays.remove(entry.display.getDisplay().getDisplayId(), entry);
-                releaseEntry(entry);
+                virtualDisplays.remove(entry.displayId, entry);
+                releaseEntry(entry.displayId, entry);
             } else {
                 closeSurfaceReader(surfaceReader, drainThread);
             }
@@ -1110,17 +1126,46 @@ public class AutomatorServiceImpl implements AutomatorService {
         ImageReader surfaceReader = null;
         try {
             surfaceReader = newSurfaceReader(drainThread, width, height);
-            entry.display.resize(width, height, resolvedDpi);
-            entry.display.setSurface(surfaceReader.getSurface());
         } catch (Throwable t) {
-            Ln.w("Cannot resize virtual display " + displayId, t);
+            Ln.w("Cannot prepare the surface for virtual display " + displayId, t);
             closeSurfaceReader(surfaceReader, drainThread);
             return false;
         }
-        ImageReader oldReader = entry.surfaceReader;
-        HandlerThread oldThread = entry.drainThread;
-        entry.surfaceReader = surfaceReader;
-        entry.drainThread = drainThread;
+
+        ImageReader oldReader;
+        HandlerThread oldThread;
+        synchronized (entry.lock) {
+            // Release may have removed and released the entry while the new
+            // surface was being allocated.
+            if (entry.released || virtualDisplays.get(displayId) != entry) {
+                closeSurfaceReader(surfaceReader, drainThread);
+                return false;
+            }
+            oldReader = entry.surfaceReader;
+            oldThread = entry.drainThread;
+            boolean surfaceAttached = false;
+            try {
+                // Attach first so a failed setSurface leaves the display at its
+                // previous size and surface.
+                entry.display.setSurface(surfaceReader.getSurface());
+                surfaceAttached = true;
+                entry.display.resize(width, height, resolvedDpi);
+            } catch (Throwable t) {
+                if (surfaceAttached) {
+                    try {
+                        entry.display.setSurface(oldReader.getSurface());
+                    } catch (Throwable restoreError) {
+                        Ln.w("Cannot restore the surface of virtual display " + displayId,
+                                restoreError);
+                    }
+                }
+                Ln.w("Cannot resize virtual display " + displayId, t);
+                closeSurfaceReader(surfaceReader, drainThread);
+                return false;
+            }
+            entry.surfaceReader = surfaceReader;
+            entry.drainThread = drainThread;
+        }
         closeSurfaceReader(oldReader, oldThread);
         return true;
     }
@@ -1134,20 +1179,35 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (entry == null) {
             return false;
         }
-        try {
-            // VirtualDisplay.setRotation is public from Android 16 (API 36);
-            // older releases do not expose a per-display setter.
-            Method method = VirtualDisplay.class.getMethod("setRotation", int.class);
-            method.invoke(entry.display, rotation);
+        synchronized (entry.lock) {
+            if (entry.released || virtualDisplays.get(displayId) != entry) {
+                return false;
+            }
+            try {
+                // VirtualDisplay.setRotation is public from Android 16 (API 36);
+                // older releases do not expose a per-display setter.
+                Method method = VirtualDisplay.class.getMethod("setRotation", int.class);
+                method.invoke(entry.display, rotation);
+            } catch (NoSuchMethodException e) {
+                Ln.w("VirtualDisplay.setRotation is not supported on Android "
+                        + Build.VERSION.SDK_INT);
+                return false;
+            } catch (Throwable t) {
+                Ln.w("Cannot set the rotation of virtual display " + displayId
+                        + " to " + rotation, t);
+                return false;
+            }
+            // setRotation returns without changing anything when the platform
+            // feature flag is disabled or the display rotation is fixed.
+            Display display = entry.display.getDisplay();
+            int actualRotation = display != null ? display.getRotation() : -1;
+            if (actualRotation != rotation) {
+                Ln.w("Virtual display " + displayId + " rotation stayed "
+                        + actualRotation + " instead of " + rotation
+                        + "; the platform rejected or disabled it");
+                return false;
+            }
             return true;
-        } catch (NoSuchMethodException e) {
-            Ln.w("VirtualDisplay.setRotation is not supported on Android "
-                    + Build.VERSION.SDK_INT);
-            return false;
-        } catch (Throwable t) {
-            Ln.w("Cannot set the rotation of virtual display " + displayId
-                    + " to " + rotation, t);
-            return false;
         }
     }
 
@@ -1157,7 +1217,7 @@ public class AutomatorServiceImpl implements AutomatorService {
         if (entry == null) {
             return false;
         }
-        return releaseEntry(entry);
+        return releaseEntry(displayId, entry);
     }
 
     /**

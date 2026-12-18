@@ -1172,10 +1172,11 @@ def test_create_virtual_display_passes_configuration(d, fake):
     flags = (u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
              | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
              | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH)
-    display_id = d.create_virtual_display(
-        name="test-vd", width=1220, height=2712, dpi=320, flags=flags,
-        destroy_content=False, system_decorations=True,
-        ime_policy=u2.DISPLAY_IME_POLICY_HIDE)
+    with pytest.warns(UserWarning, match="STEAL_TOP_FOCUS_DISABLED"):
+        display_id = d.create_virtual_display(
+            name="test-vd", width=1220, height=2712, dpi=320, flags=flags,
+            destroy_content=False, system_decorations=True,
+            ime_policy=u2.DISPLAY_IME_POLICY_HIDE)
     assert display_id == 6
     assert fake.last_rpc("createVirtualDisplay") == [
         "test-vd", 1220, 2712, 320, flags, False, True,
@@ -1188,8 +1189,21 @@ def test_create_virtual_display_passes_configuration(d, fake):
     assert d.is_display_focus_isolated(display_id) is False
 
 
+def test_create_virtual_display_warns_when_flags_not_focus_isolated(d, fake):
+    import warnings
+    for flags in (0, u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS,
+                  u2.VIRTUAL_DISPLAY_FLAG_TRUSTED | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS):
+        with pytest.warns(UserWarning, match="not focus-isolated"):
+            d.create_virtual_display(width=100, height=100, flags=flags)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        d.create_virtual_display(width=100, height=100)
+    assert caught == []
+
+
 def test_create_virtual_display_can_skip_ime_policy(d, fake):
-    d.create_virtual_display(width=720, height=1280, flags=0, ime_policy=None)
+    with pytest.warns(UserWarning, match="not focus-isolated"):
+        d.create_virtual_display(width=720, height=1280, flags=0, ime_policy=None)
     assert fake.last_rpc("createVirtualDisplay") == [
         "u2", 720, 1280, 0, 0, True, False, -1,
     ]

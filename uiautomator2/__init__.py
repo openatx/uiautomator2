@@ -1028,6 +1028,11 @@ class _Device(_BaseClient):
                 denied the request (for example a missing permission for
                 trusted displays) or the IME policy could not be applied; the
                 display is released again before returning the error
+
+        Note:
+            When the created display's flags are read back without
+            ``TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`` (Android 14+)
+            this emits a ``UserWarning``, like ``set_display_ime_policy``.
         """
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"name must be a non-empty string, got {name!r}")
@@ -1068,6 +1073,7 @@ class _Device(_BaseClient):
             raise RuntimeError(
                 f"create_virtual_display failed for {name!r} "
                 f"({width}x{height}@{dpi}, flags=0x{flags:x}); check the u2 server log")
+        self._warn_if_display_not_focus_isolated(display_id)
         return display_id
 
     def resize_virtual_display(self, display_id: int, width: int, height: int, dpi: int = 0) -> bool:

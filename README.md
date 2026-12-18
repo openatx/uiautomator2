@@ -655,8 +655,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     without a keyboard: `send_keys` types ASCII into a focused field with
     directed key events and falls back to `ACTION_SET_TEXT` (without clicking
     the field) for non-ASCII text. When the display's flags are read back and
-    lack focus isolation,
-    `set_display_ime_policy` emits a `UserWarning` so a hidden keyboard is not
+    lack focus isolation, `set_display_ime_policy` and
+    `create_virtual_display` emit a `UserWarning` so a hidden keyboard is not
     mistaken for an isolated display.
 
     IME policy is not the same as focus isolation. A virtual display keeps its

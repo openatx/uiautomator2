@@ -634,8 +634,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
     不受影响：`send_keys` 对 focused 输入框里的 ASCII 走定向按键注入，非
     ASCII 才回退到不点击输入框的 `ACTION_SET_TEXT`，都不会请求键盘。如果
-    回读到的 display flags 缺少焦点隔离，`set_display_ime_policy` 会发出
-    `UserWarning`，避免把“键盘已隐藏”误当成“焦点已隔离”。
+    回读到的 display flags 缺少焦点隔离，`set_display_ime_policy` 和
+    `create_virtual_display` 会发出 `UserWarning`，避免把“键盘已隐藏”
+    误当成“焦点已隔离”。
 
     IME policy ≠ 焦点隔离。虚拟屏只有同时带
     `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED`（三者缺一
