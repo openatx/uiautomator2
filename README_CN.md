@@ -569,6 +569,44 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    u2 也可以自己创建虚拟屏，并配置 flags、IME 策略和生命周期：
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay 名称（dumpsys display）
+        width=1220, height=2712,          # 默认使用主屏尺寸
+        dpi=320,                          # 0 = 按主屏自动缩放
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False 时 App 挪到主屏而不是销毁
+        system_decorations=False,         # True 加上 FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None 保持平台默认策略
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90，Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    `VIRTUAL_DISPLAY_FLAG_*` 常量全部导出（`PUBLIC`、`PRESENTATION`、
+    `SECURE`、`OWN_CONTENT_ONLY`、`AUTO_MIRROR`、
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`、`SUPPORTS_TOUCH`、
+    `ROTATES_WITH_CONTENT`、`DESTROY_CONTENT_ON_REMOVAL`、
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`、`TRUSTED`、`OWN_DISPLAY_GROUP`、
+    `ALWAYS_UNLOCKED`、`TOUCH_FEEDBACK_DISABLED`、`OWN_FOCUS`、
+    `DEVICE_DISPLAY_GROUP`、`STEAL_TOP_FOCUS_DISABLED`、
+    `ALLOWS_CONTENT_MODE_SWITCH`）。不传 `flags` 时使用默认的焦点隔离组合；
+    `destroy_content` / `system_decorations` 为 true 时把对应位或进去。
+    server 会挂一块内部 surface 并持续消费，保证虚拟屏处于亮屏状态；IME
+    策略在创建后通过 `setDisplayImePolicy` 应用，创建或策略被拒绝时会释放
+    该虚拟屏。旧 u2.apk 会抛 `RPCUnknownError`；
+    `set_virtual_display_rotation` 在 Android 16（API 36）之前返回 `False`。
+
     Android 13（API 33）及以上，server 会解析该屏前台 App 的 uid 并调用平台的
     定向注入：目标 App 不在焦点时事件会被丢弃，`press()`、`keyevent()` 和
     `long_press()` 返回 `False`，绝不会回退到 `input -d keyevent`——该命令
@@ -603,10 +641,10 @@ Note: click, swipe, drag operations support percentage position values. Example:
     `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED`（三者缺一
     不可，Android 14 / API 34+）才不会抢走主屏输入焦点。只有 `OWN_FOCUS` 时，
     在副屏启动 App 会让它成为顶层焦点屏，把主屏的 IME client 解绑：键盘消失，
-    点主屏输入框也拉不回来，必须重启主屏 Activity。这些 flag 属于建屏的一方
-    （u2 不负责建屏，scrcpy 的 `new_display=` 才是）。u2 用
-    `get_display_flags()` 读取原始位掩码，用 `is_display_focus_isolated()`
-    判断是否隔离；同时注意 Android 12/13 即使 flag 齐全，焦点仍可能短暂丢失。
+    点主屏输入框也拉不回来，必须重启主屏 Activity。这些 flag 只能在建屏时
+    指定：u2 可以用 `create_virtual_display()` 带着它们建屏，也可以用
+    `get_display_flags()` / `is_display_focus_isolated()` 回读任意屏幕的标志；
+    同时注意 Android 12/13 即使 flag 齐全，焦点仍可能短暂丢失。
     副屏的坐标手势本来就注入带 displayId 的 MotionEvent（不是 shell input），
     现在还带上 `MotionEvent.FLAG_NO_FOCUS_CHANGE`，点击不会触发窗口/焦点切换。
     回读到 HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)` 和

@@ -1,5 +1,17 @@
 <a name=""></a>
 
+## 0.5.8
+
+* `createVirtualDisplay` jsonrpc method: create a virtual display from the
+  server with a raw `VIRTUAL_DISPLAY_FLAG_*` bitmask (including `TRUSTED`,
+  `OWN_FOCUS` and `STEAL_TOP_FOCUS_DISABLED`), `destroy_content` /
+  `system_decorations` toggles, an auto-scaled `densityDpi=0`, and an IME
+  policy applied after creation. An internal drained ImageReader surface
+  keeps the display awake without a client capture pipeline
+* `resizeVirtualDisplay`, `setVirtualDisplayRotation` and
+  `releaseVirtualDisplay` jsonrpc methods for managing a created virtual
+  display (`setRotation` requires Android 16 / API 36)
+
 ## 0.5.7
 
 * `sendAction` jsonrpc method: perform the focused editor's default IME action

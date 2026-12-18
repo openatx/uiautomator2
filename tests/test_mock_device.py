@@ -1124,6 +1124,197 @@ def test_display_send_action_reports_old_apk(d, monkeypatch):
         d.display(5).send_action()
 
 
+def test_virtual_display_flag_constants_match_display_manager():
+    expected = {
+        "PUBLIC": 0, "PRESENTATION": 1, "SECURE": 2,
+        "OWN_CONTENT_ONLY": 3, "AUTO_MIRROR": 4,
+        "CAN_SHOW_WITH_INSECURE_KEYGUARD": 5, "SUPPORTS_TOUCH": 6,
+        "ROTATES_WITH_CONTENT": 7, "DESTROY_CONTENT_ON_REMOVAL": 8,
+        "SHOULD_SHOW_SYSTEM_DECORATIONS": 9, "TRUSTED": 10,
+        "OWN_DISPLAY_GROUP": 11, "ALWAYS_UNLOCKED": 12,
+        "TOUCH_FEEDBACK_DISABLED": 13, "OWN_FOCUS": 14,
+        "DEVICE_DISPLAY_GROUP": 15, "STEAL_TOP_FOCUS_DISABLED": 16,
+        "ALLOWS_CONTENT_MODE_SWITCH": 17,
+    }
+    for name, bit in expected.items():
+        assert getattr(u2, "VIRTUAL_DISPLAY_FLAG_" + name) == 1 << bit
+
+
+def test_create_virtual_display_defaults(d, fake):
+    display_id = d.create_virtual_display()
+    assert display_id == 6
+    default_flags = (
+        u2.VIRTUAL_DISPLAY_FLAG_PUBLIC
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+        | u2.VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+        | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+        | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+        | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+        | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP
+        | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+    )
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "u2", SCREEN_SIZE[0], SCREEN_SIZE[1], 0, default_flags,
+        True, False, u2.DISPLAY_IME_POLICY_LOCAL,
+    ]
+    assert {"id": display_id, "width": SCREEN_SIZE[0],
+            "height": SCREEN_SIZE[1]} in d.displays()
+    assert d.window_size(display_id) == SCREEN_SIZE
+    assert d.get_display_ime_policy(display_id) == u2.DISPLAY_IME_POLICY_LOCAL
+    assert d.is_display_focus_isolated(display_id) is True
+    assert d.display(display_id).is_display_focus_isolated() is True
+
+
+def test_create_virtual_display_passes_configuration(d, fake):
+    flags = (u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+             | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+             | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH)
+    display_id = d.create_virtual_display(
+        name="test-vd", width=1220, height=2712, dpi=320, flags=flags,
+        destroy_content=False, system_decorations=True,
+        ime_policy=u2.DISPLAY_IME_POLICY_HIDE)
+    assert display_id == 6
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "test-vd", 1220, 2712, 320, flags, False, True,
+        u2.DISPLAY_IME_POLICY_HIDE,
+    ]
+    assert fake.virtual_displays[display_id]["flags"] == (
+        flags | u2.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS)
+    assert d.get_display_ime_policy(display_id) == u2.DISPLAY_IME_POLICY_HIDE
+    # OWN_FOCUS without STEAL_TOP_FOCUS_DISABLED steals the main focus.
+    assert d.is_display_focus_isolated(display_id) is False
+
+
+def test_create_virtual_display_can_skip_ime_policy(d, fake):
+    d.create_virtual_display(width=720, height=1280, flags=0, ime_policy=None)
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "u2", 720, 1280, 0, 0, True, False, -1,
+    ]
+    # Platform default (FALLBACK_DISPLAY) stays untouched.
+    assert d.get_display_ime_policy(6) == u2.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+
+
+def test_create_virtual_display_failure_raises(d, monkeypatch):
+    class RefusingRPC:
+        def createVirtualDisplay(self, *args):
+            return -1
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: RefusingRPC()))
+    with pytest.raises(RuntimeError, match="create_virtual_display"):
+        d.create_virtual_display(width=100, height=100)
+
+
+def test_create_virtual_display_rejects_invalid_configuration(d, fake):
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name="")
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name="  ")
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name=123)
+    for bad in (0, -1, True, "100", 1.5):
+        with pytest.raises(ValueError, match="width"):
+            d.create_virtual_display(width=bad, height=100)
+        with pytest.raises(ValueError, match="height"):
+            d.create_virtual_display(width=100, height=bad)
+    for bad in (-1, True, "0", 1.5):
+        with pytest.raises(ValueError, match="dpi"):
+            d.create_virtual_display(width=100, height=100, dpi=bad)
+        with pytest.raises(ValueError, match="flags"):
+            d.create_virtual_display(width=100, height=100, flags=bad)
+    with pytest.raises(ValueError, match="destroy_content"):
+        d.create_virtual_display(width=100, height=100, destroy_content=1)
+    with pytest.raises(ValueError, match="system_decorations"):
+        d.create_virtual_display(width=100, height=100, system_decorations="no")
+    for bad in (-1, 3, True, "0"):
+        with pytest.raises(ValueError, match="ime_policy"):
+            d.create_virtual_display(width=100, height=100, ime_policy=bad)
+    assert fake.rpc_calls_of("createVirtualDisplay") == []
+
+
+def test_resize_virtual_display(d, fake):
+    display_id = d.create_virtual_display(width=1220, height=2712)
+    assert d.resize_virtual_display(display_id, 720, 1280, 320) is True
+    assert fake.last_rpc("resizeVirtualDisplay") == [display_id, 720, 1280, 320]
+    assert d.window_size(display_id) == (720, 1280)
+    assert d.resize_virtual_display(display_id, 640, 960, 0) is True
+    assert fake.last_rpc("resizeVirtualDisplay") == [display_id, 640, 960, 0]
+    assert d.resize_virtual_display(99, 100, 100) is False
+
+    for bad in (0, -1, True, "100"):
+        with pytest.raises(ValueError, match="width"):
+            d.resize_virtual_display(display_id, bad, 100)
+        with pytest.raises(ValueError, match="height"):
+            d.resize_virtual_display(display_id, 100, bad)
+    for bad in (-1, True, "0", 1.5):
+        with pytest.raises(ValueError, match="dpi"):
+            d.resize_virtual_display(display_id, 100, 100, bad)
+    with pytest.raises(ValueError, match="display_id"):
+        d.resize_virtual_display(-1, 100, 100)
+
+
+def test_set_virtual_display_rotation(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    for rotation in (0, 1, 2, 3):
+        assert d.set_virtual_display_rotation(display_id, rotation) is True
+        assert fake.last_rpc("setVirtualDisplayRotation") == [display_id, rotation]
+        assert fake.virtual_displays[display_id]["rotation"] == rotation
+    assert d.set_virtual_display_rotation(99, 1) is False
+
+    for bad in (-1, 4, True, "1", 1.0):
+        with pytest.raises(ValueError, match="rotation"):
+            d.set_virtual_display_rotation(display_id, bad)
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_virtual_display_rotation(-1, 0)
+
+
+def test_release_virtual_display(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    assert display_id in [display["id"] for display in d.displays()]
+    assert d.release_virtual_display(display_id) is True
+    assert fake.last_rpc("releaseVirtualDisplay") == [display_id]
+    assert display_id not in [display["id"] for display in d.displays()]
+    assert d.release_virtual_display(display_id) is False
+    with pytest.raises(ValueError, match="display_id"):
+        d.release_virtual_display(-1)
+
+
+def test_created_virtual_display_works_with_display_handle(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    screen = d.display(display_id)
+    screen.click(0.5, 0.5)
+    assert fake.last_rpc("click") == [360, 640, 100, display_id]
+    screen.app_start(PACKAGE, activity=MAIN_ACTIVITY)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", str(display_id), "-n",
+        "%s/%s" % (PACKAGE, MAIN_ACTIVITY),
+    ] in fake.shell_calls
+
+
+def test_virtual_display_rpcs_report_old_apk(d, monkeypatch):
+    class OldRPC:
+        def _missing(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        createVirtualDisplay = _missing
+        resizeVirtualDisplay = _missing
+        setVirtualDisplayRotation = _missing
+        releaseVirtualDisplay = _missing
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.create_virtual_display(width=100, height=100)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.resize_virtual_display(6, 100, 100)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.set_virtual_display_rotation(6, 1)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.release_virtual_display(6)
+
+
 def test_display_handle_app_start_adds_display_option(d, fake):
     d.display(5).app_start(PACKAGE, activity=MAIN_ACTIVITY)
     assert [
