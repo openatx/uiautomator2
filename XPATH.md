@@ -146,6 +146,7 @@ el = d.xpath("@com.example:id/home_searchedit").get()
 lx, ly, width, height = el.rect # Get the top-left coordinates and size
 lx, ly, rx, ry = el.bounds # Top-left and bottom-right coordinates
 x, y = el.center() # Get the element’s center position
+x, y = el.center(offset=(0.5, 0.25)) # Halfway across and a quarter of the way down
 x, y = el.offset(0.5, 0.5) # Same as center()
 
 # Send click

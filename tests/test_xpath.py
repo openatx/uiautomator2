@@ -236,6 +236,26 @@ def test_xpath_element():
         el.swipe("bottom")
 
 
+@pytest.mark.parametrize("offset,expected", [
+    (None, (540, 50)),
+    ((0, 0), (0, 0)),
+    ((1, 1), (1080, 100)),
+    ((0.5, 0.25), (540, 25)),
+])
+def test_xpath_element_center_offset(offset, expected):
+    el = x("n1").get(timeout=0)
+    assert el.center(offset=offset) == expected
+
+
+def test_xpath_element_center_truncates_fractional_pixels():
+    source = PageSource.parse('<hierarchy><node class="TextView" bounds="[11,23][112,74]" /></hierarchy>')
+    el = source.find_elements("//TextView")[0]
+
+    assert el.center() == (61, 48)
+    assert el.offset(0.5, 0.25) == (61, 35)
+    assert el.center(offset=(0.5, 0.25)) == (61, 35)
+
+
 def test_scroll_to_unknown_direction():
     with pytest.raises(ValueError, match=r"^Invalid direction: 'bottom'$"):
         x.scroll_to("n1", direction="bottom")
