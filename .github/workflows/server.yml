@@ -30,6 +30,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
+        persist-credentials: false
         # The version bump check diffs against the base commit.
         fetch-depth: 0
 

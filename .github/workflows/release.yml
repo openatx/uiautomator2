@@ -18,6 +18,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
+        persist-credentials: false
         # The version comes from git tags, and the server diff needs the
         # previous tag.
         fetch-depth: 0
