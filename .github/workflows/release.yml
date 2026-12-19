@@ -16,7 +16,7 @@ jobs:
       id-token: write   # PyPI trusted publishing
       contents: write   # create the u2-<VERSION> release and upload u2.apk
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
         # The version comes from git tags, and the server diff needs the
@@ -52,7 +52,7 @@ jobs:
 
     - name: Set up JDK 17
       if: steps.server.outputs.changed == 'true'
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v4.9.1
       with:
         distribution: zulu
         java-version: '17'
@@ -91,12 +91,12 @@ jobs:
     # The build backend (hatchling + hatch-vcs) needs Python 3.10+;
     # the package itself still supports 3.8.
     - name: Set up Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: "3.11"
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v7
+      uses: astral-sh/setup-uv@v7.6.0
 
     - name: Install dependencies
       run: uv sync
@@ -124,6 +124,6 @@ jobs:
         echo "u2.apk found in $wheel and $sdist"
 
     - name: Publish distribution 📦 to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
+      uses: pypa/gh-action-pypi-publish@v1.14.3
       with:
         skip-existing: true
