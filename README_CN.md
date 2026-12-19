@@ -703,9 +703,11 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 * children
 
   ```python
-  # get the children or grandchildren
+  # 匹配子节点或更深层的后代节点
   d(className="android.widget.ListView").child(text="Bluetooth")
   ```
+
+  如果只需要[直接子节点](XPATH_CN.md#直接子节点和后代节点)，可以用 `d.xpath('//android.widget.ListView/*').all()`。
 
 * siblings
 
