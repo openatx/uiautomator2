@@ -1017,7 +1017,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
   ```
 
   滚动长列表时，可以给任意 `scroll` 操作传入 `http_timeout`，指定每次 HTTP
-  请求的超时时间（单位为秒，须大于零）。省略或传入 `None` 时使用默认值。
+  请求的超时时间（单位为秒，须大于零且不超过 2147483.647）。省略或传入 `None` 时使用默认值。
   请求超时后，客户端会尝试重启 uiautomator 服务，并重试一次请求。
   这可能中断当前手势或重复滚动。元素等待时间保持不变。
 

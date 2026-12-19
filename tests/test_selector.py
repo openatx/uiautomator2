@@ -97,16 +97,26 @@ def test_scroll_http_timeout_is_per_call():
     ]
 
 
+def test_scroll_accepts_max_socket_timeout():
+    obj, jsonrpc = make_ui_object(20.0)
+    obj.scroll(http_timeout=2_147_483.647)
+    assert jsonrpc.scrollForward.call_args.kwargs == {"http_timeout": 2_147_483.647}
+
+
 @pytest.mark.parametrize("http_timeout, error", [
+    (True, TypeError),
+    (False, TypeError),
     (0, ValueError),
     (-1, ValueError),
     (float("nan"), ValueError),
     (float("inf"), ValueError),
+    (2_147_483.648, ValueError),
+    (1e12, ValueError),
     ("10", TypeError),
 ])
 def test_scroll_rejects_invalid_http_timeout(http_timeout, error):
     obj, jsonrpc = make_ui_object(20.0)
-    with pytest.raises(error):
+    with pytest.raises(error, match="http_timeout"):
         obj.scroll(http_timeout=http_timeout)
     jsonrpc.scrollForward.assert_not_called()
 

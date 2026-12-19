@@ -207,8 +207,12 @@ class _Scroll(_ActionProxy):
         # Keep the client timeout out of the target selector and the device RPC arguments.
         rpc_kwargs = {}
         if http_timeout is not None:
-            if not 0 < http_timeout < float("inf"):
-                raise ValueError(f"http_timeout must be positive and finite, got {http_timeout}")
+            if isinstance(http_timeout, bool) or not isinstance(http_timeout, (int, float)):
+                raise TypeError("http_timeout must be an int or float")
+            # Windows socket timeouts must fit in a signed 32-bit millisecond count.
+            max_timeout = (2**31 - 1) / 1000
+            if not 0 < http_timeout <= max_timeout:
+                raise ValueError(f"http_timeout must be positive and at most {max_timeout} seconds")
             rpc_kwargs["http_timeout"] = http_timeout
 
         # More steps slows the swipe and prevents contents from being flung too far
@@ -687,7 +691,7 @@ class UiObject(object):
         Args:
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
-            http_timeout (float): optional positive HTTP timeout in seconds per request attempt.
+            http_timeout (float): positive timeout per HTTP request attempt, up to 2147483.647 seconds.
                 On timeout the client attempts a server restart and retries once.
                 The element wait timeout is unchanged.
         """

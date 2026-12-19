@@ -1077,7 +1077,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   ```
 
   For long lists, pass `http_timeout` to any scroll action. Use a positive
-  number of seconds for each HTTP request attempt. Omit it or pass `None`
+  number of seconds up to 2147483.647 per request. Omit it or pass `None`
   to use the default. On timeout, the client attempts to restart the
   uiautomator server and retries the request once. This can interrupt a
   gesture or repeat a scroll. The element wait timeout is unchanged.
