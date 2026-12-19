@@ -80,6 +80,44 @@ def test_scroll_to_selector():
     assert jsonrpc.scrollTo.call_args.args[2] is False
 
 
+def test_scroll_http_timeout_is_per_call():
+    obj, jsonrpc = make_ui_object(20.0)
+    scroll = obj.scroll.horizontal
+    scroll.forward(steps=10, http_timeout=12.5)
+    scroll.backward(steps=20, http_timeout=15)
+    scroll.toBeginning(steps=30, max_swipes=3, http_timeout=60)
+    scroll.toEnd(steps=40, max_swipes=4, http_timeout=600)
+    scroll.forward(steps=10)
+    assert jsonrpc.method_calls == [
+        call.scrollForward(obj.selector, False, 10, http_timeout=12.5),
+        call.scrollBackward(obj.selector, False, 20, http_timeout=15),
+        call.scrollToBeginning(obj.selector, False, 3, 30, http_timeout=60),
+        call.scrollToEnd(obj.selector, False, 4, 40, http_timeout=600),
+        call.scrollForward(obj.selector, False, 10),
+    ]
+
+
+@pytest.mark.parametrize("http_timeout, error", [
+    (0, ValueError),
+    (-1, ValueError),
+    (float("nan"), ValueError),
+    (float("inf"), ValueError),
+    ("10", TypeError),
+])
+def test_scroll_rejects_invalid_http_timeout(http_timeout, error):
+    obj, jsonrpc = make_ui_object(20.0)
+    with pytest.raises(error):
+        obj.scroll(http_timeout=http_timeout)
+    jsonrpc.scrollForward.assert_not_called()
+
+
+def test_scroll_to_still_validates_selector_fields():
+    obj, jsonrpc = make_ui_object(20.0)
+    with pytest.raises(ReferenceError, match="unknown"):
+        obj.scroll.to(unknown="Target", http_timeout=30)
+    jsonrpc.scrollTo.assert_not_called()
+
+
 def test_fling_and_scroll_accept_horizontal():
     # Covers all four `horizontal` calls shown in README.md.
     obj, jsonrpc = make_ui_object(20.0)

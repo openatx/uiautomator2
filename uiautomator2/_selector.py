@@ -203,21 +203,28 @@ class _Fling(_ActionProxy):
 
 
 class _Scroll(_ActionProxy):
-    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
+    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, *, http_timeout: Optional[float] = None, **kwargs):
+        # Keep the client timeout out of the target selector and the device RPC arguments.
+        rpc_kwargs = {}
+        if http_timeout is not None:
+            if not 0 < http_timeout < float("inf"):
+                raise ValueError(f"http_timeout must be positive and finite, got {http_timeout}")
+            rpc_kwargs["http_timeout"] = http_timeout
+
         # More steps slows the swipe and prevents contents from being flung too far
         if self.action in ["forward", "backward"]:
             method = self.jsonrpc.scrollForward if self.action == "forward" else self.jsonrpc.scrollBackward
-            return method(self.selector, self._vertical, steps)
+            return method(self.selector, self._vertical, steps, **rpc_kwargs)
         elif self.action == "toBeginning":
             return self.jsonrpc.scrollToBeginning(self.selector,
                                                   self._vertical, max_swipes,
-                                                  steps)
+                                                  steps, **rpc_kwargs)
         elif self.action == "toEnd":
             return self.jsonrpc.scrollToEnd(self.selector, self._vertical,
-                                            max_swipes, steps)
+                                            max_swipes, steps, **rpc_kwargs)
         elif self.action == "to":
             return self.jsonrpc.scrollTo(self.selector, Selector(**kwargs),
-                                         self._vertical)
+                                         self._vertical, **rpc_kwargs)
 
 
 class UiObject(object):
@@ -680,6 +687,8 @@ class UiObject(object):
         Args:
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
+            http_timeout (float): optional positive HTTP timeout in seconds per request attempt.
+                Does not change the element wait timeout or cancel scrolling on the device.
         """
         return _Scroll(self.jsonrpc, self.selector)
 

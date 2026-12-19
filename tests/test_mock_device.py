@@ -181,6 +181,24 @@ def test_exists_timeout_sends_milliseconds(d, fake):
     assert fake.last_rpc("waitForExists")[1] == 100
 
 
+def test_scroll_to_http_timeout_stays_on_client(d, fake, monkeypatch):
+    from uiautomator2.core import AdbHTTPConnection
+
+    timeouts = []
+    connect = AdbHTTPConnection.connect
+
+    def record_timeout(conn):
+        connect(conn)
+        timeouts.append(conn.sock.gettimeout())
+
+    monkeypatch.setattr(AdbHTTPConnection, "connect", record_timeout)
+    obj = d(scrollable=True)
+    assert obj.scroll.to(text="Settings", http_timeout=600.5)
+    assert fake.last_rpc("scrollTo") == [obj.selector, d(text="Settings").selector, True]
+    assert obj.scroll.to(text="Settings", http_timeout=None)
+    assert timeouts == [600.5, u2.HTTP_TIMEOUT]
+
+
 def test_xpath_shorthand_and_queries(d):
     assert d.xpath("Settings").get_text() == "Settings"
     assert d.xpath("@android:id/content").exists
