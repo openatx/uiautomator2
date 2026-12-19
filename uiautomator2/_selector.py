@@ -688,7 +688,8 @@ class UiObject(object):
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
             http_timeout (float): optional positive HTTP timeout in seconds per request attempt.
-                Does not change the element wait timeout or cancel scrolling on the device.
+                On timeout the client attempts a server restart and retries once.
+                The element wait timeout is unchanged.
         """
         return _Scroll(self.jsonrpc, self.selector)
 
