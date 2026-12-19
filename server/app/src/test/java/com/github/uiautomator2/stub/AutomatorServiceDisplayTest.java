@@ -171,6 +171,34 @@ public class AutomatorServiceDisplayTest {
             calls.add("getDisplayImePolicy:" + displayId);
             return DisplayImePolicy.HIDE;
         }
+
+        @Override
+        public int createVirtualDisplay(String name, int width, int height, int densityDpi,
+                int flags, boolean destroyContent, boolean systemDecorations, int imePolicy) {
+            calls.add("createVirtualDisplay:" + name + "," + width + "x" + height + "," + densityDpi
+                    + "," + flags + "," + destroyContent + "," + systemDecorations + ","
+                    + imePolicy);
+            return 6;
+        }
+
+        @Override
+        public boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi) {
+            calls.add("resizeVirtualDisplay:" + displayId + "," + width + "x" + height + ","
+                    + densityDpi);
+            return true;
+        }
+
+        @Override
+        public boolean setVirtualDisplayRotation(int displayId, int rotation) {
+            calls.add("setVirtualDisplayRotation:" + displayId + "," + rotation);
+            return true;
+        }
+
+        @Override
+        public boolean releaseVirtualDisplay(int displayId) {
+            calls.add("releaseVirtualDisplay:" + displayId);
+            return true;
+        }
     }
 
     /**
@@ -215,6 +243,10 @@ public class AutomatorServiceDisplayTest {
         @Override public int[] getImeWindow(int displayId) { return null; }
         @Override public boolean setDisplayImePolicy(int displayId, int policy) { return false; }
         @Override public int getDisplayImePolicy(int displayId) { return -1; }
+        @Override public int createVirtualDisplay(String name, int width, int height, int densityDpi, int flags, boolean destroyContent, boolean systemDecorations, int imePolicy) { return -1; }
+        @Override public boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi) { return false; }
+        @Override public boolean setVirtualDisplayRotation(int displayId, int rotation) { return false; }
+        @Override public boolean releaseVirtualDisplay(int displayId) { return false; }
         @Override public void wakeUp() {}
         @Override public void sleep() {}
         @Override public boolean isScreenOn() { return false; }
@@ -417,6 +449,29 @@ public class AutomatorServiceDisplayTest {
         assertEquals(Arrays.asList(
                 "setDisplayImePolicy:5,2",
                 "getDisplayImePolicy:5"
+        ), service.calls);
+    }
+
+    @Test
+    public void virtualDisplayJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertEquals(6, invokeJsonRpc(rpc, "createVirtualDisplay",
+                "[\"u2\",1220,2712,320,130112,true,false,0]")
+                .get("result").asInt());
+        assertTrue(invokeJsonRpc(rpc, "resizeVirtualDisplay", "[6,720,1280,0]")
+                .get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "setVirtualDisplayRotation", "[6,1]")
+                .get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "releaseVirtualDisplay", "[6]")
+                .get("result").asBoolean());
+
+        assertEquals(Arrays.asList(
+                "createVirtualDisplay:u2,1220x2712,320,130112,true,false,0",
+                "resizeVirtualDisplay:6,720x1280,0",
+                "setVirtualDisplayRotation:6,1",
+                "releaseVirtualDisplay:6"
         ), service.calls);
     }
 

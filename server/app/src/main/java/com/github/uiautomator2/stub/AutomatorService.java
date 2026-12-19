@@ -504,6 +504,56 @@ public interface AutomatorService {
     int getDisplayImePolicy(int displayId);
 
     /**
+     * Creates a virtual display with configurable flags and IME policy.
+     *
+     * The caller controls the DisplayManager.VIRTUAL_DISPLAY_FLAG_* bitmask
+     * (including TRUSTED, OWN_FOCUS and STEAL_TOP_FOCUS_DISABLED on Android
+     * 14+), so the display can keep its own input focus without stealing the
+     * main screen's IME session. An internal surface keeps the display awake
+     * without requiring a capture pipeline from the client.
+     *
+     * @param name display name shown by dumpsys display
+     * @param width width in pixels, must be positive
+     * @param height height in pixels, must be positive
+     * @param densityDpi density in dpi, 0 auto-scales from the main display
+     * @param flags raw VIRTUAL_DISPLAY_FLAG_* bitmask
+     * @param destroyContent add FLAG_DESTROY_CONTENT_ON_REMOVAL
+     * @param systemDecorations add FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+     * @param imePolicy IME policy applied after creation, or -1 to leave the default
+     * @return the new display id, or -1 when creation failed
+     */
+    int createVirtualDisplay(String name, int width, int height, int densityDpi,
+            int flags, boolean destroyContent, boolean systemDecorations, int imePolicy);
+
+    /**
+     * Resizes a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @param width new width in pixels, must be positive
+     * @param height new height in pixels, must be positive
+     * @param densityDpi new density in dpi, 0 auto-scales from the main display
+     * @return true when the display was resized, false when unknown or rejected
+     */
+    boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi);
+
+    /**
+     * Sets the rotation of a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @param rotation Surface.ROTATION_0, ROTATION_90, ROTATION_180 or ROTATION_270 (0-3)
+     * @return true when applied, false when unknown, invalid or unsupported by the platform
+     */
+    boolean setVirtualDisplayRotation(int displayId, int rotation);
+
+    /**
+     * Releases a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @return true when the display existed and was released
+     */
+    boolean releaseVirtualDisplay(int displayId);
+
+    /**
      * This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.
      *
      * @throws RemoteException

@@ -580,6 +580,46 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    u2 can also create the virtual display itself, with configurable flags,
+    IME policy and lifecycle controls:
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay name (dumpsys display)
+        width=1220, height=2712,          # defaults to the main display size
+        dpi=320,                          # 0 = auto-scale from the main display
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False moves apps to the main display
+        system_decorations=False,         # True adds FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None leaves the platform default
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90, Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    All `VIRTUAL_DISPLAY_FLAG_*` constants are exported (`PUBLIC`,
+    `PRESENTATION`, `SECURE`, `OWN_CONTENT_ONLY`, `AUTO_MIRROR`,
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`, `SUPPORTS_TOUCH`,
+    `ROTATES_WITH_CONTENT`, `DESTROY_CONTENT_ON_REMOVAL`,
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`, `TRUSTED`, `OWN_DISPLAY_GROUP`,
+    `ALWAYS_UNLOCKED`, `TOUCH_FEEDBACK_DISABLED`, `OWN_FOCUS`,
+    `DEVICE_DISPLAY_GROUP`, `STEAL_TOP_FOCUS_DISABLED`,
+    `ALLOWS_CONTENT_MODE_SWITCH`). Omitting `flags` uses a focus-isolated
+    default set; `destroy_content`/`system_decorations` OR in their bits.
+    The server attaches an internal surface and keeps it drained so the
+    display is awake; the IME policy is applied with `setDisplayImePolicy`
+    after creation and the display is released again if creation or the
+    policy is refused. Older apks raise `RPCUnknownError`;
+    `set_virtual_display_rotation` returns `False` before Android 16 (API 36).
+
     On Android 13 (API 33) and newer the server resolves the uid of the app
     focused on the display and passes it to the platform's targeted injection.
     An event whose target app is not focused is dropped: `press()`,
@@ -615,8 +655,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     without a keyboard: `send_keys` types ASCII into a focused field with
     directed key events and falls back to `ACTION_SET_TEXT` (without clicking
     the field) for non-ASCII text. When the display's flags are read back and
-    lack focus isolation,
-    `set_display_ime_policy` emits a `UserWarning` so a hidden keyboard is not
+    lack focus isolation, `set_display_ime_policy` and
+    `create_virtual_display` emit a `UserWarning` so a hidden keyboard is not
     mistaken for an isolated display.
 
     IME policy is not the same as focus isolation. A virtual display keeps its
@@ -625,11 +665,12 @@ Note: click, swipe, drag operations support percentage position values. Example:
     Android 14 / API 34+). With `OWN_FOCUS` alone the display becomes the top
     focused display when an app starts on it, which unbinds the main screen's
     IME client: the keyboard disappears and tapping the main input field does
-    not bring it back until the main activity is restarted. These flags belong
-    to whoever creates the display (u2 does not create displays; scrcpy
-    `new_display=` does). u2 reads them back with `get_display_flags()` and
-    checks them with `is_display_focus_isolated()`; neither hides the fact
-    that on Android 12/13 focus may still be briefly lost even with the flags.
+    not bring it back until the main activity is restarted. These flags are
+    decided at creation time: u2 can create displays with them through
+    `create_virtual_display()`, and reads any display's flags back with
+    `get_display_flags()` / `is_display_focus_isolated()`; neither hides the
+    fact that on Android 12/13 focus may still be briefly lost even with the
+    flags.
     Coordinate gestures on a secondary display already inject display-scoped
     motion events rather than shell input, and now set
     `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap does not move window focus.

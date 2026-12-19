@@ -48,6 +48,44 @@ DISPLAY_FLAG_TRUSTED = 1 << 7
 DISPLAY_FLAG_OWN_FOCUS = 1 << 11
 DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 12
 
+# DisplayManager.VIRTUAL_DISPLAY_FLAG_* bits for create_virtual_display.
+# Several are hidden platform constants; the server passes the int through.
+VIRTUAL_DISPLAY_FLAG_PUBLIC = 1 << 0
+VIRTUAL_DISPLAY_FLAG_PRESENTATION = 1 << 1
+VIRTUAL_DISPLAY_FLAG_SECURE = 1 << 2
+VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY = 1 << 3
+VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR = 1 << 4
+VIRTUAL_DISPLAY_FLAG_CAN_SHOW_WITH_INSECURE_KEYGUARD = 1 << 5
+VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH = 1 << 6
+VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT = 1 << 7
+VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8
+VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9
+VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10
+VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP = 1 << 11
+VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED = 1 << 12
+VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13
+VIRTUAL_DISPLAY_FLAG_OWN_FOCUS = 1 << 14
+VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP = 1 << 15
+VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 16
+VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH = 1 << 17
+
+# Used when create_virtual_display() is called without flags: a public,
+# touchable display with its own focus that cannot steal the main screen's
+# IME focus (the focus flags need Android 14+, older systems ignore them).
+_DEFAULT_VIRTUAL_DISPLAY_FLAGS = (
+    VIRTUAL_DISPLAY_FLAG_PUBLIC
+    | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+    | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+    | VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+    | VIRTUAL_DISPLAY_FLAG_TRUSTED
+    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+    | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+    | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+    | VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+    | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP
+    | VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+)
+
 
 def _missing_display_focus_flags(flags: int) -> List[str]:
     """Names of the focus-isolation display flags missing from ``flags``."""
@@ -96,6 +134,18 @@ def _validate_display_id(display_id: int) -> int:
     if isinstance(display_id, bool) or not isinstance(display_id, int) or display_id < 0:
         raise ValueError(f"display_id must be a non-negative integer, got {display_id!r}")
     return display_id
+
+
+def _validate_positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return value
+
+
+def _validate_non_negative_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
+    return value
 
 
 class _Device(_BaseClient):
@@ -900,9 +950,10 @@ class _Device(_BaseClient):
         """Whether a display has the flags that keep it from stealing focus.
 
         A virtual display is focus-isolated only when it is ``TRUSTED``, has
-        ``OWN_FOCUS`` and ``STEAL_TOP_FOCUS_DISABLED`` (all Android 14+). The
-        flags belong to whoever creates the display; u2 can only report them.
-        Returns False when the flags cannot be read.
+        ``OWN_FOCUS`` and ``STEAL_TOP_FOCUS_DISABLED`` (all Android 14+).
+        Displays created by ``create_virtual_display`` include those flags by
+        default; this checks any display's read-back flags. Returns False when
+        the flags cannot be read.
         """
         _validate_display_id(display_id)
         flags = self.get_display_flags(display_id)
@@ -921,6 +972,158 @@ class _Device(_BaseClient):
         """
         _validate_display_id(display_id)
         return self._display_rpc("getDisplayImePolicy", display_id)
+
+    def create_virtual_display(
+        self,
+        name: str = "u2",
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        dpi: int = 0,
+        flags: Optional[int] = None,
+        destroy_content: bool = True,
+        system_decorations: bool = False,
+        ime_policy: Optional[int] = DISPLAY_IME_POLICY_LOCAL,
+    ) -> int:
+        """Create a virtual display and return its display id.
+
+        The display is created on the device side server with a surface that
+        keeps it awake, so apps can be started on it with ``app_start(...,
+        display_id=id)`` or ``d.display(id).app_start(...)``. The caller
+        controls the platform's ``DisplayManager.VIRTUAL_DISPLAY_FLAG_*`` bits
+        through ``flags``; use ``VIRTUAL_DISPLAY_FLAG_TRUSTED |
+        VIRTUAL_DISPLAY_FLAG_OWN_FOCUS |
+        VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED`` (Android 14+) so
+        focusing an EditText on this display neither steals the main screen's
+        input focus nor dismisses its IME.
+
+        Args:
+            name (str): virtual display name shown by ``dumpsys display``
+            width (int): width in pixels; None uses the main display width
+            height (int): height in pixels; None uses the main display height
+            dpi (int): density in dpi; 0 auto-scales from the main display,
+                matching the larger dimension of the requested display
+            flags (int): raw ``VIRTUAL_DISPLAY_FLAG_*`` bitmask; None uses
+                the focus-isolated default set
+            destroy_content (bool): True adds
+                ``VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL`` so apps on
+                the display are destroyed when it is released; False keeps
+                them alive and moves them to the main display
+            system_decorations (bool): True adds
+                ``VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS`` so
+                system bars and the IME can appear on the display (requires
+                ``VIRTUAL_DISPLAY_FLAG_TRUSTED``)
+            ime_policy (int): IME policy applied after creation via
+                ``set_display_ime_policy`` (``DISPLAY_IME_POLICY_LOCAL``,
+                ``DISPLAY_IME_POLICY_FALLBACK_DISPLAY`` or
+                ``DISPLAY_IME_POLICY_HIDE``); None leaves the platform default
+
+        Returns:
+            int: the new display id
+
+        Raises:
+            RPCUnknownError: the installed u2.apk does not support
+                ``createVirtualDisplay`` (upgrade with
+                ``python -m uiautomator2 init``)
+            RuntimeError: the server refused the configuration, the platform
+                denied the request (for example a missing permission for
+                trusted displays) or the IME policy could not be applied; the
+                display is released again before returning the error
+
+        Note:
+            When the created display's flags are read back without
+            ``TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`` (Android 14+)
+            this emits a ``UserWarning``, like ``set_display_ime_policy``.
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"name must be a non-empty string, got {name!r}")
+        if width is None or height is None:
+            main_width, main_height = self.window_size()
+            if width is None:
+                width = main_width
+            if height is None:
+                height = main_height
+        _validate_positive_int(width, "width")
+        _validate_positive_int(height, "height")
+        _validate_non_negative_int(dpi, "dpi")
+        if flags is None:
+            flags = _DEFAULT_VIRTUAL_DISPLAY_FLAGS
+        else:
+            _validate_non_negative_int(flags, "flags")
+        if not isinstance(destroy_content, bool):
+            raise ValueError(f"destroy_content must be a bool, got {destroy_content!r}")
+        if not isinstance(system_decorations, bool):
+            raise ValueError(
+                f"system_decorations must be a bool, got {system_decorations!r}")
+        if ime_policy is None:
+            policy = -1
+        else:
+            if (isinstance(ime_policy, bool) or not isinstance(ime_policy, int)
+                    or ime_policy not in (DISPLAY_IME_POLICY_LOCAL,
+                                          DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                                          DISPLAY_IME_POLICY_HIDE)):
+                raise ValueError(
+                    "ime_policy must be DISPLAY_IME_POLICY_LOCAL, "
+                    "DISPLAY_IME_POLICY_FALLBACK_DISPLAY, DISPLAY_IME_POLICY_HIDE "
+                    f"or None, got {ime_policy!r}")
+            policy = ime_policy
+        display_id = self._display_rpc(
+            "createVirtualDisplay", name, width, height, dpi, flags,
+            destroy_content, system_decorations, policy)
+        if isinstance(display_id, bool) or not isinstance(display_id, int) or display_id < 0:
+            raise RuntimeError(
+                f"create_virtual_display failed for {name!r} "
+                f"({width}x{height}@{dpi}, flags=0x{flags:x}); check the u2 server log")
+        self._warn_if_display_not_focus_isolated(display_id)
+        return display_id
+
+    def resize_virtual_display(self, display_id: int, width: int, height: int, dpi: int = 0) -> bool:
+        """Resize a virtual display created by ``create_virtual_display``.
+
+        Args:
+            display_id (int): display id returned by ``create_virtual_display``
+            width (int): new width in pixels
+            height (int): new height in pixels
+            dpi (int): new density in dpi; 0 auto-scales from the main display
+
+        Returns:
+            True when the server resized the display; False when the display
+            is unknown or the platform rejected the size.
+        """
+        _validate_display_id(display_id)
+        _validate_positive_int(width, "width")
+        _validate_positive_int(height, "height")
+        _validate_non_negative_int(dpi, "dpi")
+        return self._display_rpc("resizeVirtualDisplay", display_id, width, height, dpi)
+
+    def set_virtual_display_rotation(self, display_id: int, rotation: int) -> bool:
+        """Set the rotation of a virtual display.
+
+        Args:
+            display_id (int): display id returned by ``create_virtual_display``
+            rotation (int): ``Surface.ROTATION_*`` value 0, 1, 2 or 3
+                (0, 90, 180 or 270 degrees)
+
+        Returns:
+            True when the rotation was applied. False means the display is
+            unknown or the platform has no ``VirtualDisplay.setRotation``
+            (public on Android 16 / API 36+).
+        """
+        _validate_display_id(display_id)
+        if (isinstance(rotation, bool) or not isinstance(rotation, int)
+                or rotation not in (0, 1, 2, 3)):
+            raise ValueError(
+                "rotation must be one of 0, 1, 2, 3 (Surface.ROTATION_*), "
+                f"got {rotation!r}")
+        return self._display_rpc("setVirtualDisplayRotation", display_id, rotation)
+
+    def release_virtual_display(self, display_id: int) -> bool:
+        """Release a virtual display created by ``create_virtual_display``.
+
+        ``destroy_content`` on creation decides whether running apps are
+        destroyed or moved to the main display.
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("releaseVirtualDisplay", display_id)
 
     def _display_rpc(self, method: str, *params):
         """Call a multi-display RPC with the usual old-apk hint."""
