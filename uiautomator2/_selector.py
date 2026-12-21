@@ -203,21 +203,32 @@ class _Fling(_ActionProxy):
 
 
 class _Scroll(_ActionProxy):
-    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
+    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, *, http_timeout: Optional[float] = None, **kwargs):
+        # Keep the client timeout out of the target selector and the device RPC arguments.
+        rpc_kwargs = {}
+        if http_timeout is not None:
+            if isinstance(http_timeout, bool) or not isinstance(http_timeout, (int, float)):
+                raise TypeError("http_timeout must be an int or float")
+            # Windows socket timeouts must fit in a signed 32-bit millisecond count.
+            max_timeout = (2**31 - 1) / 1000
+            if not 0 < http_timeout <= max_timeout:
+                raise ValueError(f"http_timeout must be positive and at most {max_timeout} seconds")
+            rpc_kwargs["http_timeout"] = http_timeout
+
         # More steps slows the swipe and prevents contents from being flung too far
         if self.action in ["forward", "backward"]:
             method = self.jsonrpc.scrollForward if self.action == "forward" else self.jsonrpc.scrollBackward
-            return method(self.selector, self._vertical, steps)
+            return method(self.selector, self._vertical, steps, **rpc_kwargs)
         elif self.action == "toBeginning":
             return self.jsonrpc.scrollToBeginning(self.selector,
                                                   self._vertical, max_swipes,
-                                                  steps)
+                                                  steps, **rpc_kwargs)
         elif self.action == "toEnd":
             return self.jsonrpc.scrollToEnd(self.selector, self._vertical,
-                                            max_swipes, steps)
+                                            max_swipes, steps, **rpc_kwargs)
         elif self.action == "to":
             return self.jsonrpc.scrollTo(self.selector, Selector(**kwargs),
-                                         self._vertical)
+                                         self._vertical, **rpc_kwargs)
 
 
 class UiObject(object):
@@ -680,6 +691,9 @@ class UiObject(object):
         Args:
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
+            http_timeout (float): positive timeout per HTTP request attempt, up to 2147483.647 seconds.
+                On timeout the client attempts a server restart and retries once.
+                The element wait timeout is unchanged.
         """
         return _Scroll(self.jsonrpc, self.selector)
 

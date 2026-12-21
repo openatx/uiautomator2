@@ -1076,6 +1076,16 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   d(scrollable=True).scroll.vertical.to(text="Security")
   ```
 
+  For long lists, pass `http_timeout` to any scroll action. Use a positive
+  number of seconds up to 2147483.647 per request. Omit it or pass `None`
+  to use the default. On timeout, the client attempts to restart the
+  uiautomator server and retries the request once. This can interrupt a
+  gesture or repeat a scroll. The element wait timeout is unchanged.
+
+  ```python
+  d(scrollable=True).scroll.to(text="Security", http_timeout=600)
+  ```
+
 ### Input Method (IME)
 
 > The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
