@@ -1166,10 +1166,12 @@ _TASK_BLOCK_RE = re.compile(r'(?m)^[ \t]*\*?[ \t]*(?:Root)?Task\{')
 # Android 13+ uses "topResumedActivity=", older versions "mResumedActivity:".
 _RESUMED_ACTIVITY_RE = re.compile(
     r'(?<!\w)(?:topResumedActivity=|mResumedActivity:|ResumedActivity:)[ \t]*'
-    r'ActivityRecord\{[ \t]*[0-9a-f]+[ \t]+(?:u-?\d+[ \t]+)?'
+    r'ActivityRecord\{[ \t]*(?P<record>[0-9a-f]+)[ \t]+(?:u-?\d+[ \t]+)?'
     r'(?P<package>[^\s/]+)/(?P<activity>[^\s}]+)')
+_HISTORY_ENTRY_RE = re.compile(
+    r'(?m)^[ \t]*(?:\*[ \t]*)?Hist[ \t]+#\d+:[ \t]*ActivityRecord\{[ \t]*([0-9a-f]+)\b')
 _PROCESS_RECORD_RE = re.compile(
-    r'app=ProcessRecord\{[ \t]*[0-9a-f]+[ \t]+(?P<pid>\d+):(?P<process>[^\s/]+)')
+    r'(?m)(?:(?P<app>app=)|^[ \t]*)ProcessRecord\{[ \t]*[0-9a-f]+[ \t]+(?P<pid>\d+):(?P<process>[^\s/]+)')
 # `dumpsys window displays` prints one section per display, each with focus
 # lines. Android 15+ no longer prints them in `dumpsys window windows`.
 _WINDOW_DISPLAY_SECTION_RE = re.compile(
@@ -1191,7 +1193,16 @@ def _parse_resumed_activity(text: str) -> Optional[Dict[str, Any]]:
         'activity': m.group('activity'),
         'pid': 0,
     }
+    # Several activities of the same package can run in different processes.
+    # Splitting at Hist gives alternating ActivityRecord IDs and entry bodies.
+    history = _HISTORY_ENTRY_RE.split(text)[1:]
+    if history:
+        entries = zip(history[::2], history[1::2])
+        text = next((entry for record, entry in entries if record == m.group('record')), '')
     for process in _PROCESS_RECORD_RE.finditer(text):
+        # Only a matching Hist entry identifies a bare ProcessRecord as the app.
+        if not history and not process.group('app'):
+            continue
         process_name = process.group('process')
         if process_name == info['package'] or process_name.startswith(info['package'] + ':'):
             info['pid'] = int(process.group('pid'))

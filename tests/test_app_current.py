@@ -70,8 +70,45 @@ def test_android13_top_level_resumed_activity_is_used():
     assert app_current(dumpsys('android13-top-level-resumed.txt')) == {
         'package': 'app.ericn.myapp',
         'activity': '.SecondActivity',
-        'pid': 0,
+        'pid': 24749,
     }
+
+
+def test_pid_belongs_to_the_resumed_activity():
+    # The same app can host different activities in different processes.
+    output = '''
+    mResumedActivity: ActivityRecord{abc u0 com.example/.Main t1}
+    mRootProcess=ProcessRecord{aaa 100:com.example/u0a123}
+    Hist #1: ActivityRecord{def u0 com.example/.Other t1}
+      app=ProcessRecord{aaa 100:com.example/u0a123}
+    Hist #0: ActivityRecord{abc u0 com.example/.Main t1}
+      ProcessRecord{bbb 200:com.example:ui/u0a123}
+    '''
+    assert app_current(output)['pid'] == 200
+
+
+@pytest.mark.parametrize('resumed_entry', [
+    '',
+    'Hist #1: ActivityRecord{abc u0 com.example/.Main t1}',
+    'Hist #1: ActivityRecord{abc u0 com.example/.Main t1}\n  ProcessRecord{bbb 200:com.example.other/u0a124}',
+])
+def test_missing_pid_does_not_use_another_history_entry(resumed_entry):
+    output = '''
+    mResumedActivity: ActivityRecord{abc u0 com.example/.Main t1}
+    %s
+    Hist #0: ActivityRecord{def u0 com.example/.Other t1}
+      app=ProcessRecord{aaa 100:com.example/u0a123}
+    ''' % resumed_entry
+    assert app_current(output)['pid'] == 0
+
+
+def test_bare_process_without_history_is_not_the_app_process():
+    output = '''
+    mResumedActivity: ActivityRecord{abc u0 com.example/.Main t1}
+    ProcessRecord{aaa 100:com.example/u0a123}
+    app=ProcessRecord{bbb 200:com.example:ui/u0a123}
+    '''
+    assert app_current(output)['pid'] == 200
 
 
 def test_android10_dump_without_task_blocks():
