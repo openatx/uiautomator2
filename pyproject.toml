@@ -68,3 +68,10 @@ norecursedirs = ["server", ".*", "_darcs", "build", "CVS", "dist", "node_modules
 [tool.isort]
 # keep the imported Android sources as they were in the old server repository
 skip = ["server"]
+
+[tool.codespell]
+# Ref: https://github.com/codespell-project/codespell#using-a-config-file
+skip = '.git,.gitignore,.gitattributes,go.sum'
+check-hidden = true
+# ignore-regex = ''
+# ignore-words-list = ''
