@@ -29,19 +29,26 @@ import android.app.UiAutomation;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Base64OutputStream;
+import android.util.DisplayMetrics;
 import android.util.SparseArray;
 import android.view.Display;
 import android.view.InputDevice;
@@ -53,6 +60,7 @@ import android.view.InputEvent;
 import java.io.BufferedReader;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Set;
 import java.util.TimerTask;
@@ -85,6 +93,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Timer;
 import java.util.UUID;
@@ -121,6 +130,7 @@ public class AutomatorServiceImpl implements AutomatorService {
 
     private final HashSet<String> watchers = new HashSet<>();
     private final ConcurrentHashMap<String, UiObject> uiObjects = new ConcurrentHashMap<>();
+    private final Map<Integer, VirtualDisplayEntry> virtualDisplays = new ConcurrentHashMap<>();
 
     Handler handler = new Handler(Looper.getMainLooper());
 
@@ -205,6 +215,34 @@ public class AutomatorServiceImpl implements AutomatorService {
             displays.add(new DisplayInfo(display.getDisplayId(), size.x, size.y));
         }
         return displays.toArray(new DisplayInfo[0]);
+    }
+
+    /**
+     * Raw {@code Display.getFlags()} bitmask of one display.
+     *
+     * The flags that isolate a virtual display's focus are hidden API
+     * constants, so the value is read reflectively and passed through; the
+     * caller compares it with the documented bits. -1 means the display is
+     * unknown or the platform refused to report its flags.
+     */
+    @Override
+    public int getDisplayFlags(int displayId) {
+        try {
+            DisplayManager displayManager = (DisplayManager) mInstrumentation.getContext()
+                    .getSystemService(Context.DISPLAY_SERVICE);
+            if (displayManager == null) {
+                return -1;
+            }
+            Display display = displayManager.getDisplay(displayId);
+            if (display == null) {
+                return -1;
+            }
+            Method getFlags = Display.class.getMethod("getFlags");
+            return (int) getFlags.invoke(display);
+        } catch (Throwable t) {
+            Ln.w("Cannot read the flags of display " + displayId, t);
+            return -1;
+        }
     }
 
     @Override
@@ -712,6 +750,32 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
+     * Performs the focused editor's default IME action on one display without
+     * switching the global default input method.
+     *
+     * The default action is injected as an editor key targeted at the
+     * display's focused app, so the main display's IME client (and keyboard) is
+     * left alone. Key injection cannot carry an arbitrary EditorInfo action
+     * code, so only action 0 is accepted; other codes are rejected instead of
+     * silently running the field's default action. On Android 13+ the target
+     * uid is required: when it cannot be resolved this answers false instead
+     * of injecting elsewhere.
+     */
+    @Override
+    public boolean sendAction(int action, int displayId) {
+        if (action != 0) {
+            Ln.w("sendAction on display " + displayId
+                    + " only supports the default editor action (0), got " + action);
+            return false;
+        }
+        Integer targetUid = getKeyTargetUid(displayId);
+        if (targetUid == null) {
+            return false;
+        }
+        return device.sendAction(action, displayId, targetUid);
+    }
+
+    /**
      * Bounds of the input method window on {@code displayId}.
      *
      * A virtual display normally has no IME window (the platform puts it on the
@@ -767,6 +831,393 @@ public class AutomatorServiceImpl implements AutomatorService {
             case "power": return KeyEvent.KEYCODE_POWER;
             default: return -1;
         }
+    }
+
+    /**
+     * Sets the IME policy of a display and verifies it with a read-back.
+     *
+     * Policy HIDE on a virtual display keeps the keyboard off the default
+     * display, which also keeps the single global IME client bound to the
+     * main screen instead of being stolen by the virtual display's input
+     * focus. The read-back is the only proof: some ROMs accept the call but
+     * ignore the value, and Android 11 only has shouldShowIme (no HIDE).
+     */
+    @Override
+    public boolean setDisplayImePolicy(int displayId, int policy) {
+        if (!DisplayImePolicy.isValid(policy)) {
+            Ln.w("Cannot set an unknown display IME policy " + policy
+                    + " on display " + displayId);
+            return false;
+        }
+        if (!DisplayImePolicy.isSettable(displayId)) {
+            Ln.w("The IME policy of the default display is fixed by the platform");
+            return false;
+        }
+        try {
+            // proxy.wrappers.ServiceManager, not the mirror one this file
+            // imports for the clipboard.
+            proxy.wrappers.WindowManager windowManager =
+                    new proxy.wrappers.ServiceManager().newWindowManager();
+            if (!windowManager.setDisplayImePolicy(displayId, policy)) {
+                return false;
+            }
+            int readBack = windowManager.getDisplayImePolicy(displayId);
+            if (!DisplayImePolicy.verify(policy, readBack)) {
+                Ln.w("Display " + displayId + " reports IME policy " + readBack
+                        + " after setting " + policy);
+                return false;
+            }
+            int flags = getDisplayFlags(displayId);
+            if (flags >= 0 && !DisplayFocusIsolation.isIsolated(flags)) {
+                Ln.w("Display " + displayId + " is not focus-isolated (flags 0x"
+                        + Integer.toHexString(flags) + "); the IME policy does not "
+                        + "stop the display from stealing input focus when an app "
+                        + "starts on it. Recreate it with FLAG_TRUSTED | "
+                        + "FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED (Android 14+)");
+            }
+            return true;
+        } catch (Throwable t) {
+            // getService throws AssertionError when the window service is
+            // unavailable; the caller must hear false, not an RPC crash.
+            Ln.w("Cannot set the IME policy of display " + displayId, t);
+            return false;
+        }
+    }
+
+    @Override
+    public int getDisplayImePolicy(int displayId) {
+        try {
+            return new proxy.wrappers.ServiceManager().newWindowManager()
+                    .getDisplayImePolicy(displayId);
+        } catch (Throwable t) {
+            Ln.w("Cannot read the IME policy of display " + displayId, t);
+            return DisplayImePolicy.UNKNOWN;
+        }
+    }
+
+    /**
+     * Known virtual display and the internal surface that keeps it awake.
+     *
+     * A VirtualDisplay created with a null surface starts in STATE_OFF, which
+     * stops its apps from resuming and showing an IME. The ImageReader surface
+     * is drained continuously on its own thread so composition never stalls,
+     * while the client does not need to supply a capture pipeline.
+     */
+    private static final class VirtualDisplayEntry {
+        final int displayId;
+        final VirtualDisplay display;
+        final Object lock = new Object();
+        ImageReader surfaceReader;
+        HandlerThread drainThread;
+        boolean released;
+
+        VirtualDisplayEntry(int displayId, VirtualDisplay display, ImageReader surfaceReader,
+                HandlerThread drainThread) {
+            this.displayId = displayId;
+            this.display = display;
+            this.surfaceReader = surfaceReader;
+            this.drainThread = drainThread;
+        }
+    }
+
+    private static ImageReader newSurfaceReader(HandlerThread thread, int width, int height) {
+        ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        reader.setOnImageAvailableListener(imageReader -> {
+            Image image = null;
+            try {
+                image = imageReader.acquireLatestImage();
+            } catch (Throwable ignored) {
+                // The reader may be closed while a queued frame event is delivered.
+            } finally {
+                if (image != null) {
+                    image.close();
+                }
+            }
+        }, new Handler(thread.getLooper()));
+        return reader;
+    }
+
+    private static void closeSurfaceReader(ImageReader reader, HandlerThread thread) {
+        try {
+            if (reader != null) {
+                reader.setOnImageAvailableListener(null, null);
+                reader.close();
+            }
+        } catch (Throwable t) {
+            Ln.w("Cannot close the virtual display surface", t);
+        } finally {
+            if (thread != null) {
+                thread.quitSafely();
+            }
+        }
+    }
+
+    private static boolean releaseEntry(int displayId, VirtualDisplayEntry entry) {
+        ImageReader reader;
+        HandlerThread thread;
+        boolean released = false;
+        synchronized (entry.lock) {
+            if (entry.released) {
+                return false;
+            }
+            entry.released = true;
+            reader = entry.surfaceReader;
+            thread = entry.drainThread;
+            entry.surfaceReader = null;
+            entry.drainThread = null;
+            try {
+                entry.display.release();
+                released = true;
+            } catch (Throwable t) {
+                Ln.w("Cannot release virtual display " + displayId, t);
+            }
+        }
+        closeSurfaceReader(reader, thread);
+        return released;
+    }
+
+    private DisplayManager getDisplayManager() {
+        // DisplayManagerGlobal.createVirtualDisplay sends the context's package
+        // name and the system server checks it belongs to the calling uid. The
+        // instrumentation's system context reports "android", while the server
+        // process runs as shell (2000), so wrap it with the shell package name.
+        Context context = new ContextWrapper(mInstrumentation.getContext()) {
+            @Override
+            public String getPackageName() {
+                return "com.android.shell";
+            }
+
+            @Override
+            public String getOpPackageName() {
+                return "com.android.shell";
+            }
+        };
+        try {
+            Constructor<DisplayManager> constructor =
+                    DisplayManager.class.getDeclaredConstructor(Context.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(context);
+        } catch (Throwable t) {
+            Ln.w("Cannot construct a DisplayManager for virtual displays", t);
+            return null;
+        }
+    }
+
+    /**
+     * Resolves densityDpi for creation or resize; 0 auto-scales from the main
+     * display the way scrcpy's scaleDpi does.
+     */
+    private int resolveDensityDpi(int densityDpi, int width, int height) {
+        if (densityDpi > 0) {
+            return densityDpi;
+        }
+        int mainWidth = 0;
+        int mainHeight = 0;
+        int mainDpi = 0;
+        try {
+            DisplayManager displayManager = getDisplayManager();
+            if (displayManager != null) {
+                Display mainDisplay = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
+                if (mainDisplay != null) {
+                    DisplayMetrics metrics = new DisplayMetrics();
+                    mainDisplay.getRealMetrics(metrics);
+                    mainWidth = metrics.widthPixels;
+                    mainHeight = metrics.heightPixels;
+                    mainDpi = metrics.densityDpi;
+                }
+            }
+        } catch (Throwable t) {
+            Ln.w("Cannot read the main display metrics for virtual display DPI", t);
+        }
+        return VirtualDisplaySetup.resolveDensityDpi(densityDpi, width, height,
+                mainWidth, mainHeight, mainDpi);
+    }
+
+    @Override
+    public int createVirtualDisplay(String name, int width, int height, int densityDpi,
+            int flags, boolean destroyContent, boolean systemDecorations, int imePolicy) {
+        if (!VirtualDisplaySetup.isValidName(name)
+                || !VirtualDisplaySetup.isValidSize(width, height)
+                || !VirtualDisplaySetup.isValidDensityDpi(densityDpi)
+                || !VirtualDisplaySetup.isValidFlags(flags)
+                || !VirtualDisplaySetup.isValidImePolicy(imePolicy)) {
+            Ln.w("Invalid virtual display configuration: name=" + name
+                    + ", size=" + width + "x" + height + ", dpi=" + densityDpi
+                    + ", flags=0x" + Integer.toHexString(flags)
+                    + ", imePolicy=" + imePolicy);
+            return -1;
+        }
+        HandlerThread drainThread = new HandlerThread("u2-virtual-display-surface");
+        drainThread.start();
+        ImageReader surfaceReader = null;
+        VirtualDisplayEntry entry = null;
+        try {
+            DisplayManager displayManager = getDisplayManager();
+            if (displayManager == null) {
+                Ln.w("Cannot create virtual display " + name + ": no DisplayManager");
+                closeSurfaceReader(null, drainThread);
+                return -1;
+            }
+            int resolvedDpi = resolveDensityDpi(densityDpi, width, height);
+            int effectiveFlags = VirtualDisplaySetup.buildFlags(
+                    flags, destroyContent, systemDecorations);
+            if (VirtualDisplaySetup.requestsUnisolatedOwnFocus(effectiveFlags)) {
+                Ln.w("Virtual display " + name + " requests OWN_FOCUS without TRUSTED | "
+                        + "STEAL_TOP_FOCUS_DISABLED; it can steal input focus and the "
+                        + "main screen's IME session when an app starts on it");
+            }
+            surfaceReader = newSurfaceReader(drainThread, width, height);
+            VirtualDisplay display = displayManager.createVirtualDisplay(
+                    name, width, height, resolvedDpi, surfaceReader.getSurface(), effectiveFlags);
+            if (display == null || display.getDisplay() == null) {
+                Ln.w("DisplayManager refused to create virtual display " + name);
+                if (display != null) {
+                    display.release();
+                }
+                closeSurfaceReader(surfaceReader, drainThread);
+                return -1;
+            }
+            int displayId = display.getDisplay().getDisplayId();
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                Ln.w("Virtual display " + name + " got the default display id");
+                display.release();
+                closeSurfaceReader(surfaceReader, drainThread);
+                return -1;
+            }
+            entry = new VirtualDisplayEntry(displayId, display, surfaceReader, drainThread);
+            VirtualDisplayEntry previous = virtualDisplays.put(displayId, entry);
+            if (previous != null) {
+                Ln.w("Replacing stale virtual display " + displayId);
+                releaseEntry(displayId, previous);
+            }
+            if (imePolicy != VirtualDisplaySetup.NO_IME_POLICY
+                    && !setDisplayImePolicy(displayId, imePolicy)) {
+                Ln.w("Cannot apply IME policy " + imePolicy
+                        + " to virtual display " + displayId + "; releasing it");
+                releaseVirtualDisplay(displayId);
+                return -1;
+            }
+            return displayId;
+        } catch (Throwable t) {
+            Ln.w("Cannot create virtual display " + name, t);
+            if (entry != null) {
+                virtualDisplays.remove(entry.displayId, entry);
+                releaseEntry(entry.displayId, entry);
+            } else {
+                closeSurfaceReader(surfaceReader, drainThread);
+            }
+            return -1;
+        }
+    }
+
+    @Override
+    public boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi) {
+        if (!VirtualDisplaySetup.isValidSize(width, height)
+                || !VirtualDisplaySetup.isValidDensityDpi(densityDpi)) {
+            return false;
+        }
+        VirtualDisplayEntry entry = virtualDisplays.get(displayId);
+        if (entry == null) {
+            return false;
+        }
+        int resolvedDpi = resolveDensityDpi(densityDpi, width, height);
+        HandlerThread drainThread = new HandlerThread("u2-virtual-display-surface");
+        drainThread.start();
+        ImageReader surfaceReader = null;
+        try {
+            surfaceReader = newSurfaceReader(drainThread, width, height);
+        } catch (Throwable t) {
+            Ln.w("Cannot prepare the surface for virtual display " + displayId, t);
+            closeSurfaceReader(surfaceReader, drainThread);
+            return false;
+        }
+
+        ImageReader oldReader;
+        HandlerThread oldThread;
+        synchronized (entry.lock) {
+            // Release may have removed and released the entry while the new
+            // surface was being allocated.
+            if (entry.released || virtualDisplays.get(displayId) != entry) {
+                closeSurfaceReader(surfaceReader, drainThread);
+                return false;
+            }
+            oldReader = entry.surfaceReader;
+            oldThread = entry.drainThread;
+            boolean surfaceAttached = false;
+            try {
+                // Attach first so a failed setSurface leaves the display at its
+                // previous size and surface.
+                entry.display.setSurface(surfaceReader.getSurface());
+                surfaceAttached = true;
+                entry.display.resize(width, height, resolvedDpi);
+            } catch (Throwable t) {
+                if (surfaceAttached) {
+                    try {
+                        entry.display.setSurface(oldReader.getSurface());
+                    } catch (Throwable restoreError) {
+                        Ln.w("Cannot restore the surface of virtual display " + displayId,
+                                restoreError);
+                    }
+                }
+                Ln.w("Cannot resize virtual display " + displayId, t);
+                closeSurfaceReader(surfaceReader, drainThread);
+                return false;
+            }
+            entry.surfaceReader = surfaceReader;
+            entry.drainThread = drainThread;
+        }
+        closeSurfaceReader(oldReader, oldThread);
+        return true;
+    }
+
+    @Override
+    public boolean setVirtualDisplayRotation(int displayId, int rotation) {
+        if (!VirtualDisplaySetup.isValidRotation(rotation)) {
+            return false;
+        }
+        VirtualDisplayEntry entry = virtualDisplays.get(displayId);
+        if (entry == null) {
+            return false;
+        }
+        synchronized (entry.lock) {
+            if (entry.released || virtualDisplays.get(displayId) != entry) {
+                return false;
+            }
+            try {
+                // VirtualDisplay.setRotation is public from Android 16 (API 36);
+                // older releases do not expose a per-display setter.
+                Method method = VirtualDisplay.class.getMethod("setRotation", int.class);
+                method.invoke(entry.display, rotation);
+            } catch (NoSuchMethodException e) {
+                Ln.w("VirtualDisplay.setRotation is not supported on Android "
+                        + Build.VERSION.SDK_INT);
+                return false;
+            } catch (Throwable t) {
+                Ln.w("Cannot set the rotation of virtual display " + displayId
+                        + " to " + rotation, t);
+                return false;
+            }
+            // setRotation returns without changing anything when the platform
+            // feature flag is disabled or the display rotation is fixed.
+            Display display = entry.display.getDisplay();
+            int actualRotation = display != null ? display.getRotation() : -1;
+            if (actualRotation != rotation) {
+                Ln.w("Virtual display " + displayId + " rotation stayed "
+                        + actualRotation + " instead of " + rotation
+                        + "; the platform rejected or disabled it");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    @Override
+    public boolean releaseVirtualDisplay(int displayId) {
+        VirtualDisplayEntry entry = virtualDisplays.remove(displayId);
+        if (entry == null) {
+            return false;
+        }
+        return releaseEntry(displayId, entry);
     }
 
     /**
@@ -969,7 +1420,12 @@ public class AutomatorServiceImpl implements AutomatorService {
     }
 
     /**
-     * Sets the text in an editable field, after clearing the field's content. The UiSelector selector of this object must reference a UI element that is editable. When you call this method, the method first simulates a click() on editable field to set focus. The method then clears the field's contents and injects your specified text into the field. If you want to capture the original contents of the field, call getText() first. You can then modify the text and use this method to update the field.
+     * Sets the text in an editable field, after clearing the field's content.
+     * The UiSelector selector of this object must reference a UI element that
+     * is editable. ACTION_SET_TEXT does not need focus, so the node is not
+     * clicked: clicking a field on a secondary display requests input focus
+     * and steals the main display's active IME session (dismissing its
+     * keyboard). The default display keeps the historical focus click.
      *
      * @param obj  the selector of the UiObject.
      * @param text string to set
@@ -979,9 +1435,21 @@ public class AutomatorServiceImpl implements AutomatorService {
     @Override
     public boolean setText(Selector obj, String text) throws UiObjectNotFoundException {
         try {
-            obj.toUiObject2().click();
-            obj.toUiObject2().setText(text);
-            return true;
+            final UiObject2 obj2 = obj.toUiObject2();
+            if (obj2 == null) {
+                return findObject(obj).setText(text);
+            }
+            return DisplayTextSetter.setText(obj.getDisplayId(), new DisplayTextSetter.Node() {
+                @Override
+                public void click() {
+                    obj2.click();
+                }
+
+                @Override
+                public void setText(String value) {
+                    obj2.setText(value);
+                }
+            }, text);
         } catch (NullPointerException | StaleObjectException e) {
             return findObject(obj).setText(text);
         }

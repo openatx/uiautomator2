@@ -34,6 +34,70 @@ from uiautomator2.utils import deprecated, image_convert, list2cmdline
 from uiautomator2.watcher import WatchContext, Watcher
 
 WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
+# Display IME policy values, mirrors of WindowManager's DISPLAY_IME_POLICY_*:
+# the RPCs pass them through to the platform, so the numbers are part of the
+# client/server protocol.
+DISPLAY_IME_POLICY_LOCAL = 0
+DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
+DISPLAY_IME_POLICY_HIDE = 2
+
+# Display.getFlags() bits needed for a virtual display to keep its own input
+# focus without stealing the main screen's IME focus (Android 14+). These are
+# the platform's hidden constants, stable across Android 14-17.
+DISPLAY_FLAG_TRUSTED = 1 << 7
+DISPLAY_FLAG_OWN_FOCUS = 1 << 11
+DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 12
+
+# DisplayManager.VIRTUAL_DISPLAY_FLAG_* bits for create_virtual_display.
+# Several are hidden platform constants; the server passes the int through.
+VIRTUAL_DISPLAY_FLAG_PUBLIC = 1 << 0
+VIRTUAL_DISPLAY_FLAG_PRESENTATION = 1 << 1
+VIRTUAL_DISPLAY_FLAG_SECURE = 1 << 2
+VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY = 1 << 3
+VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR = 1 << 4
+VIRTUAL_DISPLAY_FLAG_CAN_SHOW_WITH_INSECURE_KEYGUARD = 1 << 5
+VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH = 1 << 6
+VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT = 1 << 7
+VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8
+VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9
+VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10
+VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP = 1 << 11
+VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED = 1 << 12
+VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13
+VIRTUAL_DISPLAY_FLAG_OWN_FOCUS = 1 << 14
+VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP = 1 << 15
+VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 16
+VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH = 1 << 17
+
+# Used when create_virtual_display() is called without flags: a public,
+# touchable display with its own focus that cannot steal the main screen's
+# IME focus (the focus flags need Android 14+, older systems ignore them).
+_DEFAULT_VIRTUAL_DISPLAY_FLAGS = (
+    VIRTUAL_DISPLAY_FLAG_PUBLIC
+    | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+    | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+    | VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+    | VIRTUAL_DISPLAY_FLAG_TRUSTED
+    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+    | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+    | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+    | VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+    | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP
+    | VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+)
+
+
+def _missing_display_focus_flags(flags: int) -> List[str]:
+    """Names of the focus-isolation display flags missing from ``flags``."""
+    missing = []
+    if not flags & DISPLAY_FLAG_TRUSTED:
+        missing.append("FLAG_TRUSTED")
+    if not flags & DISPLAY_FLAG_OWN_FOCUS:
+        missing.append("FLAG_OWN_FOCUS")
+    if not flags & DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED:
+        missing.append("FLAG_STEAL_TOP_FOCUS_DISABLED")
+    return missing
+
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
@@ -70,6 +134,18 @@ def _validate_display_id(display_id: int) -> int:
     if isinstance(display_id, bool) or not isinstance(display_id, int) or display_id < 0:
         raise ValueError(f"display_id must be a non-negative integer, got {display_id!r}")
     return display_id
+
+
+def _validate_positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return value
+
+
+def _validate_non_negative_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
+    return value
 
 
 class _Device(_BaseClient):
@@ -482,21 +558,30 @@ class _Device(_BaseClient):
         with self._operation_delay("press"):
             if display_id:
                 if isinstance(key, int):
-                    return self.jsonrpc.pressKeyCode(key, meta or 0, display_id)
-                return self.jsonrpc.pressKey(key, display_id)
+                    return self._display_rpc("pressKeyCode", key, meta or 0, display_id)
+                return self._display_rpc("pressKey", key, display_id)
             if isinstance(key, int):
                 return self.jsonrpc.pressKeyCode(
                     key, meta) if meta else self.jsonrpc.pressKeyCode(key)
             else:
                 return self.jsonrpc.pressKey(key)
     
-    def long_press(self, key: Union[int, str], display_id: int = 0):
+    def long_press(self, key: Union[int, str], display_id: int = 0) -> Optional[bool]:
         """
         long press key via name or key code
 
         Args:
             key: key name or key code
-            display_id (int): target display ID
+            display_id (int): target display ID. A secondary display is only
+                injected through the server's targeted path; ``input -d
+                keyevent --longpress`` follows the global input focus and can
+                reach the main screen's IME, so it is never used as a fallback.
+
+        Returns:
+            True when the key was delivered to the target display. False when
+            the server refused or could not resolve the display's focused app.
+            On display 0 this wraps ``adb shell input keyevent --longpress``
+            and returns None.
 
         Examples:
             long_press("home") same as "adb shell input keyevent --longpress KEYCODE_HOME"
@@ -504,25 +589,11 @@ class _Device(_BaseClient):
         _validate_display_id(display_id)
         with self._operation_delay("press"):
             if display_id:
-                # ``input -d keyevent --longpress`` follows the global input
-                # focus, so a virtual display's key can reach the main screen's
-                # IME. The server injects the down/up pair on the display
-                # instead; a false result (unknown key name, rejected target or
-                # an older u2.apk) keeps the shell path as the last resort.
-                try:
-                    if isinstance(key, int):
-                        if self.jsonrpc.longPressKeyCode(key, display_id):
-                            return
-                    elif self.jsonrpc.longPressKey(str(key).lower(), display_id):
-                        return
-                except RPCUnknownError:
-                    pass
-            args = ["input"]
-            if display_id:
-                args.extend(["-d", str(display_id)])
-            args.append("keyevent")
-            args.append("--longpress")
-            args.append(str(key) if isinstance(key, int) else key.upper())
+                if isinstance(key, int):
+                    return self._display_rpc("longPressKeyCode", key, display_id)
+                return self._display_rpc("longPressKey", str(key).lower(), display_id)
+            args = ["input", "keyevent", "--longpress",
+                    str(key) if isinstance(key, int) else key.upper()]
             self.shell(args)
 
     def screen_on(self):
@@ -602,7 +673,13 @@ class _Device(_BaseClient):
         self.jsonrpc.setClipboard(label, text)
     
     def _display_text_field(self, display_id: int) -> UiObject:
-        """Return an editable node on display_id, focusing a fallback field."""
+        """Return an editable node on display_id without clicking it.
+
+        ACTION_SET_TEXT works without focus. Clicking a field on a secondary
+        display would request input focus and verify the field as a text
+        target, which steals the active IME session from the main display and
+        dismisses its keyboard.
+        """
         display = self.display(display_id)
         field = display(focused=True)
         if field.exists:
@@ -614,13 +691,15 @@ class _Device(_BaseClient):
                 "data": f"display {display_id} has no focused editable node or EditText",
                 "method": "send_keys",
             })
-        # ACTION_SET_TEXT works without focus, but a click mirrors the default
-        # send_keys target and lets the app bring up its keyboard.
-        field.click()
         return field
 
     def clear_text(self, display_id: int = 0):
-        """ clear input text """
+        """Clear the focused input text.
+
+        On a secondary display the field is cleared with ACTION_SET_TEXT
+        without clicking it, so the main display keeps its keyboard and input
+        focus. ``xpath.set_text`` reuses this path.
+        """
         _validate_display_id(display_id)
         if display_id:
             return self._display_text_field(display_id).set_text(None)
@@ -633,15 +712,34 @@ class _Device(_BaseClient):
         Args:
             text: input text
             display_id (int): target display. The global IME cannot target a
-                display, so a secondary display writes ACTION_SET_TEXT to its
-                focused editable node, falling back to the first EditText on
-                that display. That can focus the field and ask the platform to
-                show the keyboard on the physical display; send_text() types
-                with key events instead and never opens an IME.
+                display. On a secondary display a focused field receives
+                printable ASCII text through directed key events (the same path
+                as ``send_text``), which neither focuses an EditText nor starts
+                an IME session, so the main display keeps its keyboard.
+                Non-ASCII text, control characters and an unfocused fallback
+                EditText use ACTION_SET_TEXT without clicking/focusing the
+                field. Use ``send_text`` when the main display must keep its
+                keyboard and only ASCII is needed.
         """
         _validate_display_id(display_id)
         if display_id:
-            return self._display_text_field(display_id).set_text(text)
+            field = self._display_text_field(display_id)
+            if (isinstance(text, str) and text.isascii() and text.isprintable()
+                    and field.selector.get("focused")):
+                # set_text() replaces the field content; mirror that with a
+                # no-focus clear followed by targeted key events. If key
+                # injection is unavailable (Android <13 target uid, old apk,
+                # mapping failure), restore the full text with ACTION_SET_TEXT
+                # instead of leaving the cleared field empty.
+                field.set_text(None)
+                try:
+                    ok = self.send_text(text, display_id)
+                except RPCUnknownError:
+                    ok = False
+                if ok:
+                    return True
+                return field.set_text(text)
+            return field.set_text(text)
         # 使用el =self(focused=True); el.set_text(el.get_text()+text)不可取
         # 因为placeholder中的文字也会加进去
         previous = self.clipboard
@@ -675,29 +773,50 @@ class _Device(_BaseClient):
             except Exception as e:
                 logger.warning("restore clipboard failed: %s", e)
 
-    def keyevent(self, v, display_id: int = 0):
-        """
+    def keyevent(self, v, display_id: int = 0) -> Optional[bool]:
+        """Send a key event.
+
         Args:
             v: eg home wakeup back
-            display_id (int): inject the key event into this display (Android 10+)
+            display_id (int): inject the key event into this display (Android 10+).
+                A secondary display uses only the server's targeted injection:
+                ``input -d keyevent`` follows the global input focus and can
+                reach the main display's IME, so it is never a fallback.
+                False means the server could not deliver the key. On display 0
+                this runs ``adb shell input keyevent`` and returns None.
         """
         _validate_display_id(display_id)
         if display_id:
-            # The server targets the key at the display's top task. Any false
-            # result (unknown key name, rejected target or an older u2.apk)
-            # keeps the shell command as the last resort, which follows the
-            # global input focus.
-            try:
-                if isinstance(v, int):
-                    if self.jsonrpc.pressKeyCode(v, 0, display_id):
-                        return
-                elif self.jsonrpc.pressKey(str(v).lower(), display_id):
-                    return
-            except RPCUnknownError:
-                pass
-            self.shell(["input", "-d", str(display_id), "keyevent", str(v).upper()])
-        else:
-            self.shell("input keyevent " + str(v).upper())
+            if isinstance(v, int):
+                return self._display_rpc("pressKeyCode", v, 0, display_id)
+            return self._display_rpc("pressKey", str(v).lower(), display_id)
+        self.shell("input keyevent " + str(v).upper())
+        return None
+
+    def send_action(self, code: Union[str, int] = None, display_id: int = 0):
+        """Perform the focused editor's IME action.
+
+        On display 0 this keeps the legacy AdbKeyboard broadcast and accepts
+        explicit action codes. On a secondary display only the default action
+        (``None`` or ``0``) is supported: it is injected as a directed editor
+        key at that display's focused app, so the global input method is not
+        switched and the main display's keyboard stays untouched. Key injection
+        cannot carry an arbitrary EditorInfo action code, so non-zero codes are
+        rejected instead of silently running the field's default action.
+
+        Args:
+            code (str or int): input method editor action, e.g. "search" or 3
+                (only ``None``/``0`` on a secondary display)
+            display_id (int): target display
+        """
+        _validate_display_id(display_id)
+        if not display_id:
+            return InputMethodMixIn.send_action(self, code)
+        if code not in (None, 0, "") or isinstance(code, bool):
+            raise ValueError(
+                "send_action on a secondary display only supports the default "
+                f"editor action (0), got {code!r}")
+        return self._display_rpc("sendAction", 0, display_id)
 
     def send_text(self, text: str, display_id: int = 0) -> bool:
         """Type text with key events instead of an IME.
@@ -754,6 +873,258 @@ class _Device(_BaseClient):
             "height": bottom - top,
         }
 
+    def set_display_ime_policy(self, display_id: int, policy: int) -> bool:
+        """Set where the input method may appear on a display.
+
+        A virtual display cannot host the system IME: when its ``EditText``
+        gets focus the keyboard opens on the physical display and the global
+        IME client rebinds there, stealing input focus from the main screen.
+        Policy ``DISPLAY_IME_POLICY_HIDE`` refuses the IME on the display, so
+        the keyboard never appears and the main screen keeps its input focus.
+        Text still goes in: ``send_keys`` types ASCII with directed key events
+        and falls back to ACTION_SET_TEXT (without clicking/focusing the field)
+        for non-ASCII text, so no keyboard is requested.
+
+        Args:
+            display_id (int): target display; display 0 is rejected because
+                the platform fixes its policy
+            policy (int): ``DISPLAY_IME_POLICY_LOCAL``, ``FALLBACK_DISPLAY``
+                or ``DISPLAY_IME_POLICY_HIDE``
+
+        Returns:
+            True only when the platform reports the requested policy after the
+            write. False means it was refused (Android 11 has no hide policy,
+            some ROMs ignore the call): keep checking ``ime_window(0)`` before
+            assuming the keyboard is gone.
+
+        Note:
+            The IME policy is not focus isolation. When the display lacks the
+            ``TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`` flags (Android
+            14+) this emits a ``UserWarning``: starting an app there can still
+            steal input focus from the main screen.
+        """
+        _validate_display_id(display_id)
+        result = self._display_rpc("setDisplayImePolicy", display_id, policy)
+        if result and display_id:
+            self._warn_if_display_not_focus_isolated(display_id)
+        return result
+
+    def _warn_if_display_not_focus_isolated(self, display_id: int):
+        try:
+            flags = self.get_display_flags(display_id)
+        except RPCUnknownError:
+            # An older apk that has the IME policy but not getDisplayFlags:
+            # keep the policy call working instead of turning the probe into
+            # an error.
+            return
+        if flags < 0:
+            return
+        missing = _missing_display_focus_flags(flags)
+        if not missing:
+            return
+        warnings.warn(
+            f"display {display_id} is not focus-isolated: Display flags "
+            f"0x{flags:x} lack {', '.join(missing)}. The IME policy keeps the "
+            "keyboard off the main screen, but the display can still steal "
+            "input focus from the main screen when its app starts; recreate it "
+            "with TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED (Android 14+).",
+            UserWarning, stacklevel=3)
+
+    def get_display_flags(self, display_id: int = 0) -> int:
+        """Read the raw ``Display.getFlags()`` bitmask of a display.
+
+        Args:
+            display_id (int): target display
+
+        Returns:
+            The platform display flags, or -1 when the display is unknown or
+            ``Display.getFlags()`` is not available. Compare against
+            ``DISPLAY_FLAG_TRUSTED``, ``DISPLAY_FLAG_OWN_FOCUS`` and
+            ``DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED``. Requires a u2.apk with
+            the ``getDisplayFlags`` RPC (older apks raise ``RPCUnknownError``).
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("getDisplayFlags", display_id)
+
+    def is_display_focus_isolated(self, display_id: int = 0) -> bool:
+        """Whether a display has the flags that keep it from stealing focus.
+
+        A virtual display is focus-isolated only when it is ``TRUSTED``, has
+        ``OWN_FOCUS`` and ``STEAL_TOP_FOCUS_DISABLED`` (all Android 14+).
+        Displays created by ``create_virtual_display`` include those flags by
+        default; this checks any display's read-back flags. Returns False when
+        the flags cannot be read.
+        """
+        _validate_display_id(display_id)
+        flags = self.get_display_flags(display_id)
+        return flags >= 0 and not _missing_display_focus_flags(flags)
+
+    def get_display_ime_policy(self, display_id: int = 0) -> int:
+        """Read the IME policy of a display.
+
+        Args:
+            display_id (int): target display
+
+        Returns:
+            ``DISPLAY_IME_POLICY_LOCAL``, ``FALLBACK_DISPLAY`` or
+            ``DISPLAY_IME_POLICY_HIDE``, or -1 when the platform has no
+            readable policy (Android 10 and older, hidden API removed).
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("getDisplayImePolicy", display_id)
+
+    def create_virtual_display(
+        self,
+        name: str = "u2",
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        dpi: int = 0,
+        flags: Optional[int] = None,
+        destroy_content: bool = True,
+        system_decorations: bool = False,
+        ime_policy: Optional[int] = DISPLAY_IME_POLICY_LOCAL,
+    ) -> int:
+        """Create a virtual display and return its display id.
+
+        The display is created on the device side server with a surface that
+        keeps it awake, so apps can be started on it with ``app_start(...,
+        display_id=id)`` or ``d.display(id).app_start(...)``. The caller
+        controls the platform's ``DisplayManager.VIRTUAL_DISPLAY_FLAG_*`` bits
+        through ``flags``; use ``VIRTUAL_DISPLAY_FLAG_TRUSTED |
+        VIRTUAL_DISPLAY_FLAG_OWN_FOCUS |
+        VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED`` (Android 14+) so
+        focusing an EditText on this display neither steals the main screen's
+        input focus nor dismisses its IME.
+
+        Args:
+            name (str): virtual display name shown by ``dumpsys display``
+            width (int): width in pixels; None uses the main display width
+            height (int): height in pixels; None uses the main display height
+            dpi (int): density in dpi; 0 auto-scales from the main display,
+                matching the larger dimension of the requested display
+            flags (int): raw ``VIRTUAL_DISPLAY_FLAG_*`` bitmask; None uses
+                the focus-isolated default set
+            destroy_content (bool): True adds
+                ``VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL`` so apps on
+                the display are destroyed when it is released; False keeps
+                them alive and moves them to the main display
+            system_decorations (bool): True adds
+                ``VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS`` so
+                system bars and the IME can appear on the display (requires
+                ``VIRTUAL_DISPLAY_FLAG_TRUSTED``)
+            ime_policy (int): IME policy applied after creation via
+                ``set_display_ime_policy`` (``DISPLAY_IME_POLICY_LOCAL``,
+                ``DISPLAY_IME_POLICY_FALLBACK_DISPLAY`` or
+                ``DISPLAY_IME_POLICY_HIDE``); None leaves the platform default
+
+        Returns:
+            int: the new display id
+
+        Raises:
+            RPCUnknownError: the installed u2.apk does not support
+                ``createVirtualDisplay`` (upgrade with
+                ``python -m uiautomator2 init``)
+            RuntimeError: the server refused the configuration, the platform
+                denied the request (for example a missing permission for
+                trusted displays) or the IME policy could not be applied; the
+                display is released again before returning the error
+
+        Note:
+            When the created display's flags are read back without
+            ``TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED`` (Android 14+)
+            this emits a ``UserWarning``, like ``set_display_ime_policy``.
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"name must be a non-empty string, got {name!r}")
+        if width is None or height is None:
+            main_width, main_height = self.window_size()
+            if width is None:
+                width = main_width
+            if height is None:
+                height = main_height
+        _validate_positive_int(width, "width")
+        _validate_positive_int(height, "height")
+        _validate_non_negative_int(dpi, "dpi")
+        if flags is None:
+            flags = _DEFAULT_VIRTUAL_DISPLAY_FLAGS
+        else:
+            _validate_non_negative_int(flags, "flags")
+        if not isinstance(destroy_content, bool):
+            raise ValueError(f"destroy_content must be a bool, got {destroy_content!r}")
+        if not isinstance(system_decorations, bool):
+            raise ValueError(
+                f"system_decorations must be a bool, got {system_decorations!r}")
+        if ime_policy is None:
+            policy = -1
+        else:
+            if (isinstance(ime_policy, bool) or not isinstance(ime_policy, int)
+                    or ime_policy not in (DISPLAY_IME_POLICY_LOCAL,
+                                          DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                                          DISPLAY_IME_POLICY_HIDE)):
+                raise ValueError(
+                    "ime_policy must be DISPLAY_IME_POLICY_LOCAL, "
+                    "DISPLAY_IME_POLICY_FALLBACK_DISPLAY, DISPLAY_IME_POLICY_HIDE "
+                    f"or None, got {ime_policy!r}")
+            policy = ime_policy
+        display_id = self._display_rpc(
+            "createVirtualDisplay", name, width, height, dpi, flags,
+            destroy_content, system_decorations, policy)
+        if isinstance(display_id, bool) or not isinstance(display_id, int) or display_id < 0:
+            raise RuntimeError(
+                f"create_virtual_display failed for {name!r} "
+                f"({width}x{height}@{dpi}, flags=0x{flags:x}); check the u2 server log")
+        self._warn_if_display_not_focus_isolated(display_id)
+        return display_id
+
+    def resize_virtual_display(self, display_id: int, width: int, height: int, dpi: int = 0) -> bool:
+        """Resize a virtual display created by ``create_virtual_display``.
+
+        Args:
+            display_id (int): display id returned by ``create_virtual_display``
+            width (int): new width in pixels
+            height (int): new height in pixels
+            dpi (int): new density in dpi; 0 auto-scales from the main display
+
+        Returns:
+            True when the server resized the display; False when the display
+            is unknown or the platform rejected the size.
+        """
+        _validate_display_id(display_id)
+        _validate_positive_int(width, "width")
+        _validate_positive_int(height, "height")
+        _validate_non_negative_int(dpi, "dpi")
+        return self._display_rpc("resizeVirtualDisplay", display_id, width, height, dpi)
+
+    def set_virtual_display_rotation(self, display_id: int, rotation: int) -> bool:
+        """Set the rotation of a virtual display.
+
+        Args:
+            display_id (int): display id returned by ``create_virtual_display``
+            rotation (int): ``Surface.ROTATION_*`` value 0, 1, 2 or 3
+                (0, 90, 180 or 270 degrees)
+
+        Returns:
+            True when the rotation was applied. False means the display is
+            unknown or the platform has no ``VirtualDisplay.setRotation``
+            (public on Android 16 / API 36+).
+        """
+        _validate_display_id(display_id)
+        if (isinstance(rotation, bool) or not isinstance(rotation, int)
+                or rotation not in (0, 1, 2, 3)):
+            raise ValueError(
+                "rotation must be one of 0, 1, 2, 3 (Surface.ROTATION_*), "
+                f"got {rotation!r}")
+        return self._display_rpc("setVirtualDisplayRotation", display_id, rotation)
+
+    def release_virtual_display(self, display_id: int) -> bool:
+        """Release a virtual display created by ``create_virtual_display``.
+
+        ``destroy_content`` on creation decides whether running apps are
+        destroyed or moved to the main display.
+        """
+        _validate_display_id(display_id)
+        return self._display_rpc("releaseVirtualDisplay", display_id)
+
     def _display_rpc(self, method: str, *params):
         """Call a multi-display RPC with the usual old-apk hint."""
         try:
@@ -764,6 +1135,7 @@ class _Device(_BaseClient):
             raise RPCUnknownError(
                 f"{method} is not supported by the installed u2.apk; "
                 "upgrade it with `python -m uiautomator2 init`") from e
+
 
     @cached_property
     def serial(self) -> str:
@@ -782,8 +1154,8 @@ class _Device(_BaseClient):
             return self._serial
         return self.shell(['getprop', 'ro.serialno']).output.strip()
     
-    def __call__(self, **kwargs) -> 'UiObject':
-        return UiObject(self, Selector(**kwargs))
+    def __call__(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+        return UiObject(self, Selector(selector, **kwargs))
 
 
 # dumpsys activity activities prints one "Display #N" section per display and
@@ -794,10 +1166,22 @@ _TASK_BLOCK_RE = re.compile(r'(?m)^[ \t]*\*?[ \t]*(?:Root)?Task\{')
 # Android 13+ uses "topResumedActivity=", older versions "mResumedActivity:".
 _RESUMED_ACTIVITY_RE = re.compile(
     r'(?<!\w)(?:topResumedActivity=|mResumedActivity:|ResumedActivity:)[ \t]*'
-    r'ActivityRecord\{[ \t]*[0-9a-f]+[ \t]+(?:u-?\d+[ \t]+)?'
+    r'ActivityRecord\{[ \t]*(?P<record>[0-9a-f]+)[ \t]+(?:u-?\d+[ \t]+)?'
     r'(?P<package>[^\s/]+)/(?P<activity>[^\s}]+)')
+_HISTORY_ENTRY_RE = re.compile(
+    r'(?m)^[ \t]*(?:\*[ \t]*)?Hist[ \t]+#\d+:[ \t]*ActivityRecord\{[ \t]*([0-9a-f]+)\b')
 _PROCESS_RECORD_RE = re.compile(
-    r'app=ProcessRecord\{[ \t]*[0-9a-f]+[ \t]+(?P<pid>\d+):(?P<process>[^\s/]+)')
+    r'(?m)(?:(?P<app>app=)|^[ \t]*)ProcessRecord\{[ \t]*[0-9a-f]+[ \t]+(?P<pid>\d+):(?P<process>[^\s/]+)')
+# `dumpsys window displays` prints one section per display, each with focus
+# lines. Android 15+ no longer prints them in `dumpsys window windows`.
+_WINDOW_DISPLAY_SECTION_RE = re.compile(
+    r'(?m)^[ \t]*Display: mDisplayId=(?P<id>\d+)[^\n]*')
+_WINDOW_FOCUS_RE = re.compile(
+    r'(?m)^[ \t]*mCurrentFocus=Window\{[ \t]*[0-9a-f]+[ \t]+(?:u-?\d+[ \t]+)?'
+    r'(?P<package>[^\s/}]+)/(?P<activity>[^\s}]+)\}')
+_FOCUSED_APP_RE = re.compile(
+    r'(?m)^[ \t]*mFocusedApp=[^\n]*?ActivityRecord\{[ \t]*[0-9a-f]+[ \t]+'
+    r'(?:u-?\d+[ \t]+)?(?P<package>[^\s/}]+)/(?P<activity>[^\s}]+)')
 
 
 def _parse_resumed_activity(text: str) -> Optional[Dict[str, Any]]:
@@ -809,7 +1193,16 @@ def _parse_resumed_activity(text: str) -> Optional[Dict[str, Any]]:
         'activity': m.group('activity'),
         'pid': 0,
     }
+    # Several activities of the same package can run in different processes.
+    # Splitting at Hist gives alternating ActivityRecord IDs and entry bodies.
+    history = _HISTORY_ENTRY_RE.split(text)[1:]
+    if history:
+        entries = zip(history[::2], history[1::2])
+        text = next((entry for record, entry in entries if record == m.group('record')), '')
     for process in _PROCESS_RECORD_RE.finditer(text):
+        # Only a matching Hist entry identifies a bare ProcessRecord as the app.
+        if not history and not process.group('app'):
+            continue
         process_name = process.group('process')
         if process_name == info['package'] or process_name.startswith(info['package'] + ':'):
             info['pid'] = int(process.group('pid'))
@@ -869,6 +1262,33 @@ def _parse_foreground_app(output: str) -> Optional[Dict[str, Any]]:
     return _parse_resumed_activity(output)
 
 
+def _parse_window_focus(output: str) -> Optional[Dict[str, Any]]:
+    """Return the focused app from `dumpsys window displays` output.
+
+    Prefer the primary display's section, and fall back from mCurrentFocus to
+    mFocusedApp when a system window such as the notification shade holds focus.
+    """
+    matches = list(_WINDOW_DISPLAY_SECTION_RE.finditer(output))
+    sections = []
+    for index, m in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(output)
+        sections.append((int(m.group('id')), output[m.end():end]))
+    if sections:
+        section = next((text for display_id, text in sections if display_id == 0), sections[0][1])
+    else:
+        section = output
+
+    for regex in (_WINDOW_FOCUS_RE, _FOCUSED_APP_RE):
+        m = regex.search(section)
+        if m:
+            return {
+                'package': m.group('package'),
+                'activity': m.group('activity'),
+                'pid': 0,
+            }
+    return None
+
+
 class _AppMixIn(AbstractShell):
     _device_server_port: int  # must be provided by BasicUiautomatorServer in the MRO
 
@@ -926,6 +1346,14 @@ class _AppMixIn(AbstractShell):
         # activity manager's visible task instead.
         output = self.shell(['dumpsys', 'activity', 'activities']).output
         info = _parse_foreground_app(output)
+        if info:
+            return info
+
+        # adbutils reads `dumpsys window windows`, whose focus lines were
+        # removed on Android 15. Read the display contents section directly
+        # before falling back to adbutils for devices with unusual output.
+        output = self.shell(['dumpsys', 'window', 'displays']).output
+        info = _parse_window_focus(output)
         if info:
             return info
 
@@ -1337,7 +1765,9 @@ class Device(_Device, _AppMixIn, _PluginMixIn, InputMethodMixIn, _DeprecatedMixI
             text: input text
             clear: clear text before input
             display_id (int): target display. Secondary displays bypass the
-                global IME and set the text on that display's focused node.
+                global IME: ASCII goes to a focused node as directed key
+                events, non-ASCII or an unfocused fallback uses ACTION_SET_TEXT
+                without clicking the field.
         """
         _validate_display_id(display_id)
         if clear:
@@ -1497,8 +1927,38 @@ class DisplayProxy:
     def send_text(self, text: str) -> bool:
         return self._device.send_text(text, display_id=self.display_id)
 
+    def send_action(self, code: Union[str, int] = None):
+        """Perform this display's focused editor default IME action.
+
+        Explicit action codes are only supported on display 0; on a secondary
+        display only ``None``/``0`` is accepted and the global IME is not
+        switched.
+        """
+        return self._device.send_action(code, display_id=self.display_id)
+
+    @property
+    def swipe_ext(self) -> SwipeExt:
+        """Swipe on this display, see ``Device.swipe_ext``."""
+        return SwipeExt(self)
+
     def ime_window(self) -> Optional[Dict[str, int]]:
         return self._device.ime_window(self.display_id)
+
+    def set_display_ime_policy(self, policy: int) -> bool:
+        """Set this display's IME policy, see ``set_display_ime_policy``."""
+        return self._device.set_display_ime_policy(self.display_id, policy)
+
+    def get_display_ime_policy(self) -> int:
+        """Read this display's IME policy, see ``get_display_ime_policy``."""
+        return self._device.get_display_ime_policy(self.display_id)
+
+    def get_display_flags(self) -> int:
+        """Read this display's raw flags, see ``get_display_flags``."""
+        return self._device.get_display_flags(self.display_id)
+
+    def is_display_focus_isolated(self) -> bool:
+        """Whether this display is focus-isolated, see ``is_display_focus_isolated``."""
+        return self._device.is_display_focus_isolated(self.display_id)
 
     def app_start(self, package_name: str, activity: Optional[str] = None,
                   wait: bool = False, stop: bool = False,
@@ -1550,11 +2010,14 @@ class Session(Device):
         self.close()
 
 
-def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAULT_SERVER_PORT) -> Device:
+def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAULT_SERVER_PORT,
+            timeout: Optional[float] = None) -> Device:
     """
     Args:
         serial (str): Android device serialno or adb device instance
         port (int): uiautomator2 server port on device
+        timeout (float): seconds to wait for the device and bound adb operations
+            while connecting (default 10). Raise it for slow remote devices.
 
     Returns:
         Device
@@ -1565,17 +2028,21 @@ def connect(serial: Union[str, adbutils.AdbDevice] = None, *, port: int = DEFAUL
     Example:
         connect("10.0.0.1:5555")
         connect("cff1123ea")  # adb device serial number
+        connect("10.0.0.1:5555", timeout=30)
     """
     if not serial:
         serial = os.getenv("ANDROID_SERIAL")
-    return connect_usb(serial, port=port)
+    return connect_usb(serial, port=port, timeout=timeout)
 
 
-def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: int = DEFAULT_SERVER_PORT) -> Device:
+def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: int = DEFAULT_SERVER_PORT,
+                timeout: Optional[float] = None) -> Device:
     """
     Args:
         serial (str): android device serial or adb device instance
         port (int): uiautomator2 server port on device
+        timeout (float): seconds to wait for the device and bound adb operations
+            while connecting (default 10)
 
     Returns:
         Device
@@ -1585,4 +2052,4 @@ def connect_usb(serial: Union[str, adbutils.AdbDevice, None] = None, *, port: in
     """
     if not serial:
         serial = adbutils.adb.device()
-    return Device(serial, port=port)
+    return Device(serial, port=port, timeout=timeout)

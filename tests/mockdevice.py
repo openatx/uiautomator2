@@ -171,6 +171,18 @@ def screen_xml(root: Dict[str, Any]) -> str:
     return etree.tostring(hierarchy, encoding="UTF-8", xml_declaration=True).decode("utf-8")
 
 
+def _display_flags_for_virtual(flags: int) -> int:
+    """Map VIRTUAL_DISPLAY_FLAG_* focus bits to Display.getFlags() bits."""
+    result = 0
+    if flags & uiautomator2.VIRTUAL_DISPLAY_FLAG_TRUSTED:
+        result |= uiautomator2.DISPLAY_FLAG_TRUSTED
+    if flags & uiautomator2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS:
+        result |= uiautomator2.DISPLAY_FLAG_OWN_FOCUS
+    if flags & uiautomator2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED:
+        result |= uiautomator2.DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+    return result
+
+
 def _info(node: Dict[str, Any]) -> Dict[str, Any]:
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node["bounds"]))
     return {
@@ -348,6 +360,18 @@ class MockAdbDevice(AdbDevice):
         }
         self.files: Dict[str, bytes] = {}
         self.pushed: List[str] = []
+        # IME policy per display, default FALLBACK_DISPLAY: the platform puts
+        # a secondary display's keyboard on the default display.
+        self.display_ime_policies: Dict[int, int] = {}
+        # Display.getFlags() per display. A display is focus-isolated only
+        # with TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED (1 << 7 | 1 << 11
+        # | 1 << 12); display 5 mirrors one that has them all.
+        self.display_flags: Dict[int, int] = {
+            5: (1 << 7) | (1 << 11) | (1 << 12),
+        }
+        self.next_virtual_display_id = 6
+        self.virtual_displays: Dict[int, Dict[str, Any]] = {}
+        self.display_rotations: Dict[int, int] = {}
         self.shell_calls: List[List[str]] = []
         self.rpc_calls: List[Tuple[str, Any]] = []
         self.broadcasts: List[Tuple[str, Dict[str, str]]] = []
@@ -713,11 +737,104 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "getDisplays":
         return [{"id": display_id, "width": size[0], "height": size[1]}
                 for display_id, size in sorted(device.display_sizes.items())]
+    if method == "getDisplayFlags":
+        display_id = params[0] if params else 0
+        if display_id not in device.display_sizes:
+            return -1
+        return device.display_flags.get(display_id, 0)
     if method == "getImeWindow":
         display_id = params[0] if params else 0
         if display_id == 0:
             return [0, 1500, SCREEN_SIZE[0], SCREEN_SIZE[1]]
         return None
+    if method == "setDisplayImePolicy":
+        display_id, policy = params[0], params[1]
+        if display_id == 0:
+            # The default display's policy is fixed by the platform.
+            return False
+        if policy not in (0, 1, 2):
+            raise MockRPCError(-32602, "unknown display IME policy %r" % (policy,))
+        device.display_ime_policies[display_id] = policy
+        return True
+    if method == "getDisplayImePolicy":
+        display_id = params[0] if params else 0
+        return device.display_ime_policies.get(display_id, 1)
+    if method == "createVirtualDisplay":
+        (name, width, height, dpi, flags, destroy_content,
+         system_decorations, ime_policy) = params
+        if not isinstance(name, str) or not name.strip():
+            raise MockRPCError(-32602, "invalid virtual display name %r" % (name,))
+        if not (isinstance(width, int) and width > 0
+                and isinstance(height, int) and height > 0):
+            raise MockRPCError(-32602, "invalid virtual display size %r x %r"
+                               % (width, height))
+        if not isinstance(dpi, int) or dpi < 0:
+            raise MockRPCError(-32602, "invalid virtual display dpi %r" % (dpi,))
+        if not isinstance(flags, int) or flags < 0:
+            raise MockRPCError(-32602, "invalid virtual display flags %r" % (flags,))
+        if not isinstance(destroy_content, bool) or not isinstance(system_decorations, bool):
+            raise MockRPCError(-32602, "invalid virtual display toggle")
+        if ime_policy not in (-1, 0, 1, 2):
+            raise MockRPCError(-32602, "unknown display IME policy %r" % (ime_policy,))
+        effective_flags = flags
+        if destroy_content:
+            effective_flags |= uiautomator2.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL
+        if system_decorations:
+            effective_flags |= uiautomator2.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        display_id = device.next_virtual_display_id
+        device.next_virtual_display_id += 1
+        device.display_sizes[display_id] = (width, height)
+        device.screens[display_id] = _node(
+            cls="android.widget.FrameLayout",
+            rid="android:id/decor_content_parent",
+            bounds=(0, 0, width, height))
+        device.display_flags[display_id] = _display_flags_for_virtual(effective_flags)
+        device.virtual_displays[display_id] = {
+            "name": name, "width": width, "height": height, "dpi": dpi,
+            "flags": effective_flags, "rotation": 0,
+        }
+        if ime_policy != -1:
+            device.display_ime_policies[display_id] = ime_policy
+        return display_id
+    if method == "resizeVirtualDisplay":
+        display_id, width, height, dpi = params
+        virtual_display = device.virtual_displays.get(display_id)
+        if virtual_display is None:
+            return False
+        if not (isinstance(width, int) and width > 0
+                and isinstance(height, int) and height > 0):
+            raise MockRPCError(-32602, "invalid virtual display size %r x %r"
+                               % (width, height))
+        if not isinstance(dpi, int) or dpi < 0:
+            raise MockRPCError(-32602, "invalid virtual display dpi %r" % (dpi,))
+        virtual_display["width"] = width
+        virtual_display["height"] = height
+        if dpi > 0:
+            virtual_display["dpi"] = dpi
+        device.display_sizes[display_id] = (width, height)
+        device.screens[display_id] = _node(
+            cls="android.widget.FrameLayout",
+            rid="android:id/decor_content_parent",
+            bounds=(0, 0, width, height))
+        return True
+    if method == "setVirtualDisplayRotation":
+        display_id, rotation = params
+        if display_id not in device.virtual_displays or rotation not in (0, 1, 2, 3):
+            return False
+        device.virtual_displays[display_id]["rotation"] = rotation
+        device.display_rotations[display_id] = rotation
+        return True
+    if method == "releaseVirtualDisplay":
+        display_id = params[0]
+        if display_id not in device.virtual_displays:
+            return False
+        device.virtual_displays.pop(display_id, None)
+        device.display_sizes.pop(display_id, None)
+        device.screens.pop(display_id, None)
+        device.display_flags.pop(display_id, None)
+        device.display_ime_policies.pop(display_id, None)
+        device.display_rotations.pop(display_id, None)
+        return True
     if method == "takeScreenshot":
         return device.take_screenshot_b64()
     if method == "objInfo":
@@ -757,8 +874,19 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
                     device.remove_node(node)
                     break
         return True
+    if method == "sendText":
+        text, display_id = params[0], params[1]
+        if text and not text.isascii():
+            return False
+        if display_id != 0:
+            for node in device.nodes(display_id):
+                if node.get("focused") == "true" and node.get("editable") == "true":
+                    node["text"] = node.get("text", "") + (text or "")
+                    break
+        return True
+    if method == "sendAction":
+        return True
     if method in ("pressKey", "pressKeyCode", "longPressKey", "longPressKeyCode",
-                  "sendText",
                   "injectInputEvent", "swipe",
                   "swipePoints", "drag", "dragTo", "flingForward", "flingBackward",
                   "flingToBeginning", "flingToEnd", "scrollForward", "scrollBackward",

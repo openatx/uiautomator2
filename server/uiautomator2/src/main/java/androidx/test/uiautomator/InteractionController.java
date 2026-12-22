@@ -67,6 +67,10 @@ class InteractionController {
 
     // Inserted after each motion event injection.
     private static final int MOTION_EVENT_INJECTION_DELAY_MILLIS = 5;
+    // MotionEvent.FLAG_NO_FOCUS_CHANGE: an ACTION_DOWN directed at an
+    // unfocused window on a secondary display must not move focus there (and
+    // away from the main display's IME client).
+    private static final int FLAG_NO_FOCUS_CHANGE = 0x40;
 
     InteractionController(UiDevice device) {
         mDevice = device;
@@ -545,6 +549,34 @@ class InteractionController {
         return true;
     }
 
+    /**
+     * Sends the default editor action key to one display's focused app.
+     *
+     * FLAG_EDITOR_ACTION makes TextView dispatch the key through
+     * onEditorActionListener with its configured imeOptions action and never
+     * insert a newline. Targeting keeps the event on the display's focused
+     * app instead of the main display's IME. Key injection cannot select an
+     * arbitrary action code; callers must reject non-zero {@code action}.
+     */
+    public boolean sendAction(int action, int displayId, int targetUid) {
+        if (action != 0) {
+            Log.w(TAG, "sendAction only supports the default editor action, got " + action);
+            return false;
+        }
+        final long downTime = SystemClock.uptimeMillis();
+        KeyEvent downEvent = new KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                KeyEvent.FLAG_EDITOR_ACTION, InputDevice.SOURCE_KEYBOARD);
+        if (!injectKeyEvent(downEvent, displayId, targetUid)) {
+            return false;
+        }
+        KeyEvent upEvent = new KeyEvent(downTime, SystemClock.uptimeMillis(),
+                KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_EDITOR_ACTION,
+                InputDevice.SOURCE_KEYBOARD);
+        return injectKeyEvent(upEvent, displayId, targetUid);
+    }
+
     /** Converts text into key events; separated for unit tests. */
     KeyEvent[] obtainTextEvents(String text) {
         if (mKeyCharacterMap == null) {
@@ -830,7 +862,8 @@ class InteractionController {
             Log.e(TAG, "Invalid display ID: " + displayId);
             return false;
         }
-        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y);
+        int flags = displayId != Display.DEFAULT_DISPLAY ? FLAG_NO_FOCUS_CHANGE : 0;
+        MotionEvent event = obtainMotionEvent(downTime, eventTime, action, x, y, flags);
         if (displayId != Display.DEFAULT_DISPLAY) {
             if (!applyDisplayId(event, displayId)) {
                 if (event != null) {
@@ -842,8 +875,9 @@ class InteractionController {
         return injectEventSync(event);
     }
 
-    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-        return getMotionEvent(downTime, eventTime, action, x, y);
+    MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+            int flags) {
+        return getMotionEvent(downTime, eventTime, action, x, y, flags);
     }
 
     boolean applyDisplayId(MotionEvent event, int displayId) {
@@ -856,7 +890,7 @@ class InteractionController {
 
     /** Helper function to obtain a MotionEvent. */
     private static MotionEvent getMotionEvent(long downTime, long eventTime, int action,
-            float x, float y) {
+            float x, float y, int flags) {
 
         PointerProperties properties = new PointerProperties();
         properties.id = 0;
@@ -870,7 +904,7 @@ class InteractionController {
 
         return MotionEvent.obtain(downTime, eventTime, action, 1,
                 new PointerProperties[] { properties }, new PointerCoords[] { coords },
-                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags);
     }
 
     UiAutomation getUiAutomation() {

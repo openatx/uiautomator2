@@ -105,6 +105,12 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
+        public int getDisplayFlags(int displayId) {
+            calls.add("getDisplayFlags:" + displayId);
+            return 0x1880;
+        }
+
+        @Override
         public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive,
                 int displayId) {
             calls.add("dumpDisplay:" + compressed + "," + maxDepth + "," + rootInActive + ","
@@ -143,9 +149,55 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
+        public boolean sendAction(int action, int displayId) {
+            calls.add("sendAction:" + action + "," + displayId);
+            return true;
+        }
+
+        @Override
         public int[] getImeWindow(int displayId) {
             calls.add("getImeWindow:" + displayId);
             return new int[]{0, 1000, 1080, 1600};
+        }
+
+        @Override
+        public boolean setDisplayImePolicy(int displayId, int policy) {
+            calls.add("setDisplayImePolicy:" + displayId + "," + policy);
+            return true;
+        }
+
+        @Override
+        public int getDisplayImePolicy(int displayId) {
+            calls.add("getDisplayImePolicy:" + displayId);
+            return DisplayImePolicy.HIDE;
+        }
+
+        @Override
+        public int createVirtualDisplay(String name, int width, int height, int densityDpi,
+                int flags, boolean destroyContent, boolean systemDecorations, int imePolicy) {
+            calls.add("createVirtualDisplay:" + name + "," + width + "x" + height + "," + densityDpi
+                    + "," + flags + "," + destroyContent + "," + systemDecorations + ","
+                    + imePolicy);
+            return 6;
+        }
+
+        @Override
+        public boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi) {
+            calls.add("resizeVirtualDisplay:" + displayId + "," + width + "x" + height + ","
+                    + densityDpi);
+            return true;
+        }
+
+        @Override
+        public boolean setVirtualDisplayRotation(int displayId, int rotation) {
+            calls.add("setVirtualDisplayRotation:" + displayId + "," + rotation);
+            return true;
+        }
+
+        @Override
+        public boolean releaseVirtualDisplay(int displayId) {
+            calls.add("releaseVirtualDisplay:" + displayId);
+            return true;
         }
     }
 
@@ -158,6 +210,7 @@ public class AutomatorServiceDisplayTest {
         @Override public void clearLastToast() {}
         @Override public DeviceInfo deviceInfo() { return null; }
         @Override public DisplayInfo[] getDisplays() { return new DisplayInfo[0]; }
+        @Override public int getDisplayFlags(int displayId) { return -1; }
         @Override public String dumpWindowHierarchy(boolean compressed) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth) { return null; }
         @Override public String dumpWindowHierarchy(boolean compressed, int maxDepth, boolean rootInActive) { return null; }
@@ -186,7 +239,14 @@ public class AutomatorServiceDisplayTest {
         @Override public boolean longPressKey(String key, int displayId) { return false; }
         @Override public boolean longPressKeyCode(int keyCode, int displayId) { return false; }
         @Override public boolean sendText(String text, int displayId) { return false; }
+        @Override public boolean sendAction(int action, int displayId) { return false; }
         @Override public int[] getImeWindow(int displayId) { return null; }
+        @Override public boolean setDisplayImePolicy(int displayId, int policy) { return false; }
+        @Override public int getDisplayImePolicy(int displayId) { return -1; }
+        @Override public int createVirtualDisplay(String name, int width, int height, int densityDpi, int flags, boolean destroyContent, boolean systemDecorations, int imePolicy) { return -1; }
+        @Override public boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi) { return false; }
+        @Override public boolean setVirtualDisplayRotation(int displayId, int rotation) { return false; }
+        @Override public boolean releaseVirtualDisplay(int displayId) { return false; }
         @Override public void wakeUp() {}
         @Override public void sleep() {}
         @Override public boolean isScreenOn() { return false; }
@@ -320,11 +380,14 @@ public class AutomatorServiceDisplayTest {
         JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
 
         assertTrue(invokeJsonRpc(rpc, "getDisplays", "[]").get("result").isArray());
+        assertEquals(0x1880, invokeJsonRpc(rpc, "getDisplayFlags", "[5]")
+                .get("result").asInt());
         assertTrue(invokeJsonRpc(rpc, "pressKey", "[\"back\",5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "pressKeyCode", "[4,0,5]").get("result").asBoolean());
 
         assertEquals(Arrays.asList(
                 "getDisplays",
+                "getDisplayFlags:5",
                 "pressKey:back,5",
                 "pressKeyCode:4,0,5"
         ), service.calls);
@@ -338,6 +401,7 @@ public class AutomatorServiceDisplayTest {
         assertTrue(invokeJsonRpc(rpc, "longPressKey", "[\"back\",5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "longPressKeyCode", "[4,5]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "sendText", "[\"hello\",5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "sendAction", "[0,5]").get("result").asBoolean());
         assertEquals(1600, invokeJsonRpc(rpc, "getImeWindow", "[0]")
                 .get("result").get(3).asInt());
 
@@ -345,8 +409,90 @@ public class AutomatorServiceDisplayTest {
                 "longPressKey:back,5",
                 "longPressKeyCode:4,5",
                 "sendText:hello,5",
+                "sendAction:0,5",
                 "getImeWindow:0"
         ), service.calls);
+    }
+
+    @Test
+    public void setTextClicksOnlyTheDefaultDisplay() {
+        List<String> calls = new ArrayList<>();
+        DisplayTextSetter.Node node = new DisplayTextSetter.Node() {
+            @Override
+            public void click() {
+                calls.add("click");
+            }
+
+            @Override
+            public void setText(String text) {
+                calls.add("setText:" + text);
+            }
+        };
+
+        assertTrue(DisplayTextSetter.setText(5, node, "hello"));
+        assertEquals(Arrays.asList("setText:hello"), calls);
+
+        calls.clear();
+        assertTrue(DisplayTextSetter.setText(0, node, "hello"));
+        assertEquals(Arrays.asList("click", "setText:hello"), calls);
+    }
+
+    @Test
+    public void displayImePolicyJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertTrue(invokeJsonRpc(rpc, "setDisplayImePolicy", "[5,2]").get("result").asBoolean());
+        assertEquals(DisplayImePolicy.HIDE, invokeJsonRpc(rpc, "getDisplayImePolicy", "[5]")
+                .get("result").asInt());
+
+        assertEquals(Arrays.asList(
+                "setDisplayImePolicy:5,2",
+                "getDisplayImePolicy:5"
+        ), service.calls);
+    }
+
+    @Test
+    public void virtualDisplayJsonRpc() throws IOException {
+        RecordingService service = new RecordingService();
+        JsonRpcServer rpc = new JsonRpcServer(MAPPER, service, AutomatorService.class);
+
+        assertEquals(6, invokeJsonRpc(rpc, "createVirtualDisplay",
+                "[\"u2\",1220,2712,320,130112,true,false,0]")
+                .get("result").asInt());
+        assertTrue(invokeJsonRpc(rpc, "resizeVirtualDisplay", "[6,720,1280,0]")
+                .get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "setVirtualDisplayRotation", "[6,1]")
+                .get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "releaseVirtualDisplay", "[6]")
+                .get("result").asBoolean());
+
+        assertEquals(Arrays.asList(
+                "createVirtualDisplay:u2,1220x2712,320,130112,true,false,0",
+                "resizeVirtualDisplay:6,720x1280,0",
+                "setVirtualDisplayRotation:6,1",
+                "releaseVirtualDisplay:6"
+        ), service.calls);
+    }
+
+    /**
+     * DisplayImePolicy guards the RPCs; the platform constants are stable and
+     * the JSON-RPC layer must keep using them.
+     */
+    @Test
+    public void displayImePolicyGuardRules() {
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.LOCAL));
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.FALLBACK_DISPLAY));
+        assertTrue(DisplayImePolicy.isValid(DisplayImePolicy.HIDE));
+        assertFalse(DisplayImePolicy.isValid(DisplayImePolicy.UNKNOWN));
+        assertFalse(DisplayImePolicy.isValid(3));
+
+        assertFalse(DisplayImePolicy.isSettable(0));
+        assertTrue(DisplayImePolicy.isSettable(5));
+
+        assertTrue(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.HIDE));
+        assertFalse(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.LOCAL));
+        assertFalse(DisplayImePolicy.verify(DisplayImePolicy.HIDE, DisplayImePolicy.UNKNOWN));
     }
 
     @Test
@@ -380,8 +526,9 @@ public class AutomatorServiceDisplayTest {
         List<String> events = new ArrayList<>();
         TouchController controller = new TouchController(null) {
             @Override
-            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-                events.add("obtain:" + action + "@" + x + "," + y);
+            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+                                          int flags) {
+                events.add("obtain:" + action + "@" + x + "," + y + "+" + flags);
                 return null;
             }
 
@@ -403,13 +550,13 @@ public class AutomatorServiceDisplayTest {
         assertTrue(controller.touchUp(90f, 12f, 3));
 
         assertEquals(Arrays.asList(
-                "obtain:" + MotionEvent.ACTION_DOWN + "@12.0,34.0",
+                "obtain:" + MotionEvent.ACTION_DOWN + "@12.0,34.0+64",
                 "setDisplayId:3",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_MOVE + "@56.0,78.0",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@56.0,78.0+64",
                 "setDisplayId:3",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0",
+                "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0+64",
                 "setDisplayId:3",
                 "inject"
         ), events);

@@ -144,6 +144,7 @@ el = d.xpath("@com.example:id/home_searchedit").get()
 lx, ly, width, height = el.rect # 获取左上角坐标和宽高
 lx, ly, rx, ry = el.bounds # 左上角与右下角的坐标
 x, y = el.center() # get element center position
+x, y = el.center(offset=(0.5, 0.25)) # 从左上角向右 50% 宽度、向下 25% 高度
 x, y = el.offset(0.5, 0.5) # same as center()
 
 # send click

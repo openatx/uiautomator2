@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+from copy import deepcopy
 from unittest.mock import Mock, call
 
 import pytest
@@ -77,6 +78,54 @@ def test_scroll_to_selector():
     assert selector["text"] == "Target"
     assert jsonrpc.scrollTo.call_args.args[0] == obj.selector
     assert jsonrpc.scrollTo.call_args.args[2] is False
+
+
+def test_scroll_http_timeout_is_per_call():
+    obj, jsonrpc = make_ui_object(20.0)
+    scroll = obj.scroll.horizontal
+    scroll.forward(steps=10, http_timeout=12.5)
+    scroll.backward(steps=20, http_timeout=15)
+    scroll.toBeginning(steps=30, max_swipes=3, http_timeout=60)
+    scroll.toEnd(steps=40, max_swipes=4, http_timeout=600)
+    scroll.forward(steps=10)
+    assert jsonrpc.method_calls == [
+        call.scrollForward(obj.selector, False, 10, http_timeout=12.5),
+        call.scrollBackward(obj.selector, False, 20, http_timeout=15),
+        call.scrollToBeginning(obj.selector, False, 3, 30, http_timeout=60),
+        call.scrollToEnd(obj.selector, False, 4, 40, http_timeout=600),
+        call.scrollForward(obj.selector, False, 10),
+    ]
+
+
+def test_scroll_accepts_max_socket_timeout():
+    obj, jsonrpc = make_ui_object(20.0)
+    obj.scroll(http_timeout=2_147_483.647)
+    assert jsonrpc.scrollForward.call_args.kwargs == {"http_timeout": 2_147_483.647}
+
+
+@pytest.mark.parametrize("http_timeout, error", [
+    (True, TypeError),
+    (False, TypeError),
+    (0, ValueError),
+    (-1, ValueError),
+    (float("nan"), ValueError),
+    (float("inf"), ValueError),
+    (2_147_483.648, ValueError),
+    (1e12, ValueError),
+    ("10", TypeError),
+])
+def test_scroll_rejects_invalid_http_timeout(http_timeout, error):
+    obj, jsonrpc = make_ui_object(20.0)
+    with pytest.raises(error, match="http_timeout"):
+        obj.scroll(http_timeout=http_timeout)
+    jsonrpc.scrollForward.assert_not_called()
+
+
+def test_scroll_to_still_validates_selector_fields():
+    obj, jsonrpc = make_ui_object(20.0)
+    with pytest.raises(ReferenceError, match="unknown"):
+        obj.scroll.to(unknown="Target", http_timeout=30)
+    jsonrpc.scrollTo.assert_not_called()
 
 
 def test_fling_and_scroll_accept_horizontal():
@@ -262,3 +311,128 @@ def test_getitem_negative_index_counts_child_matches_without_pinned_instance():
                    Selector(text="Parent").child(text="Cell", instance=1))
 
     assert obj[-1].selector["childOrSiblingSelector"][-1]["instance"] == 2
+
+
+def make_selector_ui_object(jsonrpc=None, selector=None):
+    session = Mock()
+    session.wait_timeout = 10
+    session.jsonrpc = jsonrpc or Mock()
+    return UiObject(session, selector or Selector(text="Parent"))
+
+
+def test_selector_copy_independence():
+    s1 = Selector(text="Login", clickable=True, instance=1)
+    s1.child(text="Nested")
+    s1.sibling(text="Sibling")
+    original_mask = s1["mask"]
+
+    copies = [
+        Selector(s1),
+        Selector(selector=s1),
+        s1.clone(),
+        deepcopy(s1),
+    ]
+    for copied in copies:
+        assert copied["text"] == "Login"
+        assert copied["clickable"] is True
+        assert copied["instance"] == 1
+        assert copied["mask"] == original_mask
+        copied["text"] = "Logout"
+        copied.child(text="Button")
+        assert copied["text"] == "Logout"
+        assert copied["childOrSiblingSelector"][-1]["text"] == "Button"
+
+    assert s1["text"] == "Login"
+    assert s1["mask"] == original_mask
+    assert s1["childOrSibling"] == ["child", "sibling"]
+    assert [s["text"] for s in s1["childOrSiblingSelector"]] == ["Nested", "Sibling"]
+
+
+def test_selector_copy_kwargs_override():
+    s1 = Selector(text="Login", clickable=True)
+    s2 = Selector(s1, text="Logout")
+    s3 = Selector(selector=s1, className="android.widget.Button")
+    assert s2["text"] == "Logout"
+    assert s2["clickable"] is True
+    assert s3["text"] == "Login"
+    assert s3["className"] == "android.widget.Button"
+    assert s1["text"] == "Login"
+    assert "className" not in s1
+
+
+def test_selector_child_and_sibling_accept_selector():
+    parent = Selector(text="Parent")
+    child = Selector(text="Child")
+    sibling = Selector(text="Sibling")
+
+    parent.child(child).sibling(sibling)
+    assert parent["childOrSibling"] == ["child", "sibling"]
+    assert [s["text"] for s in parent["childOrSiblingSelector"]] == ["Child", "Sibling"]
+
+    # Nested selector copies must not be aliased
+    child["text"] = "Changed"
+    sibling["text"] = "Changed"
+    assert parent["childOrSiblingSelector"][0]["text"] == "Child"
+    assert parent["childOrSiblingSelector"][1]["text"] == "Sibling"
+
+
+def test_selector_rejects_non_selector():
+    with pytest.raises(TypeError):
+        Selector("invalid")
+    with pytest.raises(TypeError):
+        Selector(selector="invalid")
+    with pytest.raises(TypeError):
+        Selector(text="Parent").child("invalid")
+    with pytest.raises(TypeError):
+        Selector(text="Parent").sibling("invalid")
+
+
+def test_uiobject_child_accepts_selector_without_mutating_input():
+    obj = make_selector_ui_object()
+    child = Selector(text="Child", clickable=True)
+    original_mask = child["mask"]
+
+    result = obj.child(child)
+    assert result.selector["text"] == "Parent"
+    assert result.selector["childOrSiblingSelector"][0]["text"] == "Child"
+    assert obj.selector["childOrSiblingSelector"] == []
+    assert child["mask"] == original_mask
+    assert child["childOrSibling"] == []
+
+
+def test_uiobject_right_accepts_selector():
+    jsonrpc = Mock()
+    jsonrpc.objInfo.return_value = {
+        "bounds": {"left": 0, "top": 0, "right": 100, "bottom": 100}
+    }
+    jsonrpc.objInfoOfAllInstances.return_value = [
+        {"bounds": {"left": 200, "top": 0, "right": 300, "bottom": 100}},
+    ]
+    obj = make_selector_ui_object(jsonrpc=jsonrpc)
+    target = Selector(text="Target")
+
+    result = obj.right(target)
+    assert isinstance(result, UiObject)
+    assert obj.selector["text"] == "Parent"
+    assert target == Selector(text="Target")
+    assert result.selector["text"] == "Target"
+    assert result.selector["instance"] == 0
+    jsonrpc.objInfoOfAllInstances.assert_called_once_with(target)
+
+    jsonrpc.objInfoOfAllInstances.return_value = [
+        {"bounds": {"left": 200, "top": 200, "right": 300, "bottom": 300}},
+    ]
+    assert obj.right(Selector(text="Missing")) is None
+
+
+def test_uiobject_drag_to_accepts_selector():
+    jsonrpc = Mock()
+    jsonrpc.waitForExists.return_value = True
+    jsonrpc.dragTo.return_value = True
+    obj = make_selector_ui_object(jsonrpc=jsonrpc, selector=Selector(text="Source"))
+    target = Selector(text="Target")
+
+    assert obj.drag_to(target) is True
+    jsonrpc.dragTo.assert_called_once_with(obj.selector, target, 100)
+    assert obj.selector["text"] == "Source"
+    assert target["text"] == "Target"

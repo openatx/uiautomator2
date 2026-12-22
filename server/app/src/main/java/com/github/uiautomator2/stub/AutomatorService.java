@@ -81,6 +81,15 @@ public interface AutomatorService {
     DisplayInfo[] getDisplays();
 
     /**
+     * Raw {@code Display.getFlags()} bitmask of the specified display.
+     *
+     * @param displayId target display ID
+     * @return display flags, or -1 when the display is unknown or the
+     *         platform would not report them
+     */
+    int getDisplayFlags(int displayId);
+
+    /**
      * Perform a click at arbitrary coordinates specified by the user.
      *
      * @param x coordinate
@@ -449,12 +458,100 @@ public interface AutomatorService {
     boolean sendText(String text, int displayId);
 
     /**
+     * Performs the focused editor's default IME action on the specified
+     * display without switching the global input method.
+     *
+     * The default action is delivered as a directed editor key to the app
+     * focused on that display (the same key an IME would send for its action
+     * button), so an active IME on the default display is not rebound or
+     * dismissed. Key injection cannot carry an arbitrary action code, so only
+     * action 0 is accepted; other codes return false.
+     *
+     * @param action    must be 0 for the field's default action
+     * @param displayId target display ID
+     * @return true when the key was delivered to the target display
+     */
+    boolean sendAction(int action, int displayId);
+
+    /**
      * Bounds of the input method window on the specified display.
      *
      * @param displayId target display ID
      * @return {left, top, right, bottom}, or null when the display has no IME window
      */
     int[] getImeWindow(int displayId);
+
+    /**
+     * Sets the IME policy of the specified display.
+     *
+     * Hiding the IME on a virtual display keeps the keyboard and its input
+     * focus off the default display. The policy is read back after the write,
+     * so the result is false when the platform refused it (older Android,
+     * vendor ROMs): the caller must not assume the keyboard stayed hidden.
+     *
+     * @param displayId target display ID, the default display is rejected
+     * @param policy 0 local, 1 fallback display, 2 hide
+     * @return true when the platform reports the requested policy afterwards
+     */
+    boolean setDisplayImePolicy(int displayId, int policy);
+
+    /**
+     * IME policy of the specified display.
+     *
+     * @param displayId target display ID
+     * @return 0 local, 1 fallback display, 2 hide, -1 when the platform has no readable policy
+     */
+    int getDisplayImePolicy(int displayId);
+
+    /**
+     * Creates a virtual display with configurable flags and IME policy.
+     *
+     * The caller controls the DisplayManager.VIRTUAL_DISPLAY_FLAG_* bitmask
+     * (including TRUSTED, OWN_FOCUS and STEAL_TOP_FOCUS_DISABLED on Android
+     * 14+), so the display can keep its own input focus without stealing the
+     * main screen's IME session. An internal surface keeps the display awake
+     * without requiring a capture pipeline from the client.
+     *
+     * @param name display name shown by dumpsys display
+     * @param width width in pixels, must be positive
+     * @param height height in pixels, must be positive
+     * @param densityDpi density in dpi, 0 auto-scales from the main display
+     * @param flags raw VIRTUAL_DISPLAY_FLAG_* bitmask
+     * @param destroyContent add FLAG_DESTROY_CONTENT_ON_REMOVAL
+     * @param systemDecorations add FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+     * @param imePolicy IME policy applied after creation, or -1 to leave the default
+     * @return the new display id, or -1 when creation failed
+     */
+    int createVirtualDisplay(String name, int width, int height, int densityDpi,
+            int flags, boolean destroyContent, boolean systemDecorations, int imePolicy);
+
+    /**
+     * Resizes a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @param width new width in pixels, must be positive
+     * @param height new height in pixels, must be positive
+     * @param densityDpi new density in dpi, 0 auto-scales from the main display
+     * @return true when the display was resized, false when unknown or rejected
+     */
+    boolean resizeVirtualDisplay(int displayId, int width, int height, int densityDpi);
+
+    /**
+     * Sets the rotation of a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @param rotation Surface.ROTATION_0, ROTATION_90, ROTATION_180 or ROTATION_270 (0-3)
+     * @return true when applied, false when unknown, invalid or unsupported by the platform
+     */
+    boolean setVirtualDisplayRotation(int displayId, int rotation);
+
+    /**
+     * Releases a virtual display created by createVirtualDisplay.
+     *
+     * @param displayId display id returned by createVirtualDisplay
+     * @return true when the display existed and was released
+     */
+    boolean releaseVirtualDisplay(int displayId);
 
     /**
      * This method simulates pressing the power button if the screen is OFF else it does nothing if the screen is already ON. If the screen was OFF and it just got turned ON, this method will insert a 500ms delay to allow the device time to wake up and accept input.
@@ -521,7 +618,12 @@ public interface AutomatorService {
     String getText(Selector obj) throws UiObjectNotFoundException;
 
     /**
-     * Sets the text in an editable field, after clearing the field's content. The UiSelector selector of this object must reference a UI element that is editable. When you call this method, the method first simulates a click() on editable field to set focus. The method then clears the field's contents and injects your specified text into the field. If you want to capture the original contents of the field, call getText() first. You can then modify the text and use this method to update the field.
+     * Sets the text in an editable field, after clearing the field's content.
+     * The UiSelector selector of this object must reference a UI element that
+     * is editable. ACTION_SET_TEXT does not need focus: on a secondary display
+     * the field is not clicked, so it cannot steal the main display's active
+     * IME session and dismiss its keyboard. The default display keeps the
+     * historical focus click.
      *
      * @param obj  the selector of the UiObject.
      * @param text string to set

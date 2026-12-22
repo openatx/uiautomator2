@@ -9,10 +9,13 @@ public class KeyEvent extends InputEvent {
 
     public static final int KEYCODE_BACK = 4;
     public static final int KEYCODE_A = 29;
+    public static final int KEYCODE_ENTER = 66;
+    public static final int FLAG_EDITOR_ACTION = 0x10;
 
     private final int action;
     private final int keyCode;
     private final int metaState;
+    private final int flags;
 
     public KeyEvent(int action, int keyCode) {
         this(0, 0, action, keyCode, 0, 0, 0, 0, 0, 0);
@@ -23,6 +26,7 @@ public class KeyEvent extends InputEvent {
         this.action = action;
         this.keyCode = keyCode;
         this.metaState = metaState;
+        this.flags = flags;
     }
 
     public static KeyEvent changeTimeRepeat(KeyEvent event, long eventTime, int newRepeat) {
@@ -39,6 +43,10 @@ public class KeyEvent extends InputEvent {
 
     public int getMetaState() {
         return metaState;
+    }
+
+    public int getFlags() {
+        return flags;
     }
 
     @Override

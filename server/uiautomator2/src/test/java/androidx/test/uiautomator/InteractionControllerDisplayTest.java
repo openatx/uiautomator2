@@ -26,7 +26,8 @@ public class InteractionControllerDisplayTest {
         List<String> events = new ArrayList<>();
         InteractionController controller = new InteractionController(null) {
             @Override
-            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
+            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+                    int flags) {
                 return null;
             }
 
@@ -55,8 +56,9 @@ public class InteractionControllerDisplayTest {
         List<String> trace = new ArrayList<>();
         InteractionController controller = new InteractionController(null) {
             @Override
-            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y) {
-                trace.add("obtain:" + action + "@" + (int) x + "," + (int) y);
+            MotionEvent obtainMotionEvent(long downTime, long eventTime, int action, float x, float y,
+                    int flags) {
+                trace.add("obtain:" + action + "@" + (int) x + "," + (int) y + "+" + flags);
                 return null;
             }
 
@@ -75,13 +77,13 @@ public class InteractionControllerDisplayTest {
 
         assertTrue(controller.swipe(0, 0, 100, 200, 2, true, 4));
         assertEquals(Arrays.asList(
-                "obtain:" + MotionEvent.ACTION_DOWN + "@0,0",
+                "obtain:" + MotionEvent.ACTION_DOWN + "@0,0+64",
                 "display:4",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_MOVE + "@50,100",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@50,100+64",
                 "display:4",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_UP + "@100,200",
+                "obtain:" + MotionEvent.ACTION_UP + "@100,200+64",
                 "display:4",
                 "inject"
         ), trace);
@@ -89,14 +91,25 @@ public class InteractionControllerDisplayTest {
         trace.clear();
         assertTrue(controller.swipe(new Point[]{new Point(1, 2), new Point(11, 22)}, 2, 5));
         assertEquals(Arrays.asList(
-                "obtain:" + MotionEvent.ACTION_DOWN + "@1,2",
+                "obtain:" + MotionEvent.ACTION_DOWN + "@1,2+64",
                 "display:5",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_MOVE + "@6,12",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@6,12+64",
                 "display:5",
                 "inject",
-                "obtain:" + MotionEvent.ACTION_UP + "@11,22",
+                "obtain:" + MotionEvent.ACTION_UP + "@11,22+64",
                 "display:5",
+                "inject"
+        ), trace);
+
+        trace.clear();
+        assertTrue(controller.swipe(0, 0, 100, 200, 2, false, 0));
+        assertEquals(Arrays.asList(
+                "obtain:" + MotionEvent.ACTION_DOWN + "@0,0+0",
+                "inject",
+                "obtain:" + MotionEvent.ACTION_MOVE + "@50,100+0",
+                "inject",
+                "obtain:" + MotionEvent.ACTION_UP + "@100,200+0",
                 "inject"
         ), trace);
     }
@@ -237,6 +250,49 @@ public class InteractionControllerDisplayTest {
         assertFalse(controller.sendText("a", 5, 10123));
         // The first event failed, so the second one must not be replayed.
         assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void sendActionTargetsDisplayAndMarksEditorKey() {
+        List<String> trace = new ArrayList<>();
+        InteractionController controller = new InteractionController(null) {
+            @Override
+            boolean prepareKeyEvent(InputEvent event, int displayId) {
+                trace.add("display:" + displayId + ":flags:" + ((KeyEvent) event).getFlags());
+                return true;
+            }
+
+            @Override
+            boolean injectTargetedKeyEvent(InputEvent event, int targetUid) {
+                trace.add("targeted:" + targetUid);
+                return true;
+            }
+        };
+
+        assertTrue(controller.sendAction(0, 5, 10123));
+        assertEquals(Arrays.asList(
+                "display:5:flags:" + KeyEvent.FLAG_EDITOR_ACTION,
+                "targeted:10123",
+                "display:5:flags:" + KeyEvent.FLAG_EDITOR_ACTION,
+                "targeted:10123"
+        ), trace);
+    }
+
+    @Test
+    public void sendActionStopsWhenTheFirstTargetedEventFails() {
+        KeyTraceController controller = new KeyTraceController();
+        controller.targetedSucceeds = false;
+
+        assertFalse(controller.sendAction(0, 5, 10123));
+        assertEquals(Arrays.asList("display:5", "targeted:10123"), controller.trace);
+    }
+
+    @Test
+    public void sendActionRejectsNonZeroActionCodes() {
+        KeyTraceController controller = new KeyTraceController();
+
+        assertFalse(controller.sendAction(3, 5, 10123));
+        assertTrue(controller.trace.isEmpty());
     }
 
     @Test

@@ -181,6 +181,24 @@ def test_exists_timeout_sends_milliseconds(d, fake):
     assert fake.last_rpc("waitForExists")[1] == 100
 
 
+def test_scroll_to_http_timeout_stays_on_client(d, fake, monkeypatch):
+    from uiautomator2.core import AdbHTTPConnection
+
+    timeouts = []
+    connect = AdbHTTPConnection.connect
+
+    def record_timeout(conn):
+        connect(conn)
+        timeouts.append(conn.sock.gettimeout())
+
+    monkeypatch.setattr(AdbHTTPConnection, "connect", record_timeout)
+    obj = d(scrollable=True)
+    assert obj.scroll.to(text="Settings", http_timeout=600.5)
+    assert fake.last_rpc("scrollTo") == [obj.selector, d(text="Settings").selector, True]
+    assert obj.scroll.to(text="Settings", http_timeout=None)
+    assert timeouts == [600.5, u2.HTTP_TIMEOUT]
+
+
 def test_xpath_shorthand_and_queries(d):
     assert d.xpath("Settings").get_text() == "Settings"
     assert d.xpath("@android:id/content").exists
@@ -644,6 +662,10 @@ def test_coordinate_operations_reject_invalid_display_id(d, fake, bad_display_id
         d.send_text("hi", display_id=bad_display_id)
     with pytest.raises(ValueError, match="display_id"):
         d.ime_window(display_id=bad_display_id)
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_display_ime_policy(bad_display_id, u2.DISPLAY_IME_POLICY_HIDE)
+    with pytest.raises(ValueError, match="display_id"):
+        d.get_display_ime_policy(display_id=bad_display_id)
 
     assert fake.rpc_calls == before_calls
 
@@ -781,20 +803,29 @@ def test_display_handle_keys_and_text(d, fake):
 
     # Keys are injected by the server so they can be targeted at the display's
     # top task, not routed through the main screen's input focus.
-    disp.keyevent("back")
+    assert disp.keyevent("back") is True
     assert fake.last_rpc("pressKey") == ["back", 5]
-    disp.keyevent(4)
+    assert disp.keyevent(4) is True
     assert fake.last_rpc("pressKeyCode") == [4, 0, 5]
 
-    disp.long_press("back")
+    assert disp.long_press("back") is True
     assert fake.last_rpc("longPressKey") == ["back", 5]
-    disp.long_press(4)
+    assert disp.long_press(4) is True
     assert fake.last_rpc("longPressKeyCode") == [4, 5]
 
+    clear_calls = len(fake.rpc_calls_of("clearTextField"))
     disp.send_keys("hello")
     assert disp(className="android.widget.EditText").get_text() == "hello"
+    # Focused ASCII text uses directed key events, not ACTION_SET_TEXT or a
+    # click that would steal the main display's IME session.
+    assert fake.last_rpc("sendText") == ["hello", 5]
+    assert len(fake.rpc_calls_of("clearTextField")) == clear_calls + 1
+    assert fake.last_rpc("click") is None
+    assert fake.rpc_calls_of("setText") == []
+
     disp.clear_text()
     assert disp(className="android.widget.EditText").get_text() == ""
+    assert fake.last_rpc("click") is None
 
     # Directed text injection never goes through ACTION_SET_TEXT/IME.
     set_text_calls = len(fake.rpc_calls_of("setText"))
@@ -818,42 +849,189 @@ def test_ime_window_reports_keyboard_on_default_display_only(d, fake):
     assert fake.last_rpc("getImeWindow") == [5]
 
 
-def test_keyevent_falls_back_to_shell_for_unknown_key_names(d, fake):
+def test_set_display_ime_policy_hides_keyboard_on_virtual_display(d, fake):
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert fake.last_rpc("setDisplayImePolicy") == [5, 2]
+    # The read-back proves the mock accepted the policy, like the server
+    # verifies the write before answering.
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_HIDE
+    assert fake.last_rpc("getDisplayImePolicy") == [5]
+
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_LOCAL) is True
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_LOCAL
+
+
+def test_set_display_ime_policy_rejects_default_display_and_bad_policy(d, fake):
+    # The default display's policy is fixed by the platform, the server must
+    # refuse instead of hiding every keyboard on the physical screen.
+    assert d.set_display_ime_policy(0, u2.DISPLAY_IME_POLICY_HIDE) is False
+
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_display_ime_policy(-1, u2.DISPLAY_IME_POLICY_HIDE)
+    with pytest.raises(ValueError, match="display_id"):
+        d.get_display_ime_policy("2")
+    with pytest.raises(ValueError, match="display_id"):
+        d.display(-1).set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+
+
+def test_display_handle_ime_policy_targets_own_display(d, fake):
+    disp = d.display(5)
+    assert disp.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert fake.last_rpc("setDisplayImePolicy") == [5, 2]
+    assert disp.get_display_ime_policy() == u2.DISPLAY_IME_POLICY_HIDE
+    assert fake.last_rpc("getDisplayImePolicy") == [5]
+
+
+def test_display_ime_policy_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def setDisplayImePolicy(self, display_id, policy):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(
+        u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+
+
+def test_failed_directed_keys_return_false_without_shell_fallback(d, fake, monkeypatch):
     class RecordingRPC:
-        def __init__(self, result):
-            self.result = result
+        def __init__(self):
             self.calls = []
 
         def pressKey(self, key, display_id):
-            self.calls.append((key, display_id))
-            return self.result
+            self.calls.append(("pressKey", key, display_id))
+            return False
 
-    disp = d.display(5)
-    rpc = RecordingRPC(False)
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: rpc))
-    try:
-        disp.keyevent("wakeup")
-    finally:
-        monkeypatch.undo()
-    assert rpc.calls == [("wakeup", 5)]
-    assert ["input", "-d", "5", "keyevent", "WAKEUP"] in fake.shell_calls
+        def pressKeyCode(self, key, meta, display_id):
+            self.calls.append(("pressKeyCode", key, meta, display_id))
+            return False
 
-
-def test_long_press_falls_back_to_shell_on_old_apk(d, fake):
-    class OldRPC:
         def longPressKey(self, key, display_id):
-            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
-        longPressKeyCode = longPressKey
+            self.calls.append(("longPressKey", key, display_id))
+            return False
 
+        def longPressKeyCode(self, key, display_id):
+            self.calls.append(("longPressKeyCode", key, display_id))
+            return False
+
+    rpc = RecordingRPC()
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: rpc))
     disp = d.display(5)
-    monkeypatch = pytest.MonkeyPatch()
+    assert disp.press("back") is False
+    assert disp.press(4) is False
+    assert disp.keyevent("wakeup") is False
+    assert disp.keyevent(4) is False
+    assert disp.long_press("back") is False
+    assert disp.long_press(4) is False
+    assert rpc.calls == [
+        ("pressKey", "back", 5),
+        ("pressKeyCode", 4, 0, 5),
+        ("pressKey", "wakeup", 5),
+        ("pressKeyCode", 4, 0, 5),
+        ("longPressKey", "back", 5),
+        ("longPressKeyCode", 4, 5),
+    ]
+    # input -d follows the global input focus and can reach the main IME.
+    assert not any(
+        call and call[0] == "input" and "-d" in call for call in fake.shell_calls
+    )
+
+
+def test_directed_keys_on_old_apk_raise_upgrade_error_without_shell_fallback(
+        d, fake, monkeypatch):
+    class OldRPC:
+        def pressKey(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def pressKeyCode(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def longPressKey(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        def longPressKeyCode(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
-    try:
-        disp.long_press("back")
-    finally:
-        monkeypatch.undo()
-    assert ["input", "-d", "5", "keyevent", "--longpress", "BACK"] in fake.shell_calls
+    disp = d.display(5)
+    for call in (
+        lambda: disp.press("back"),
+        lambda: disp.press(4),
+        lambda: disp.keyevent("back"),
+        lambda: disp.keyevent(4),
+        lambda: disp.long_press("back"),
+        lambda: disp.long_press(4),
+    ):
+        with pytest.raises(RPCUnknownError, match="upgrade"):
+            call()
+    assert not any(
+        call and call[0] == "input" and "-d" in call for call in fake.shell_calls
+    )
+
+
+def test_get_display_flags_and_focus_isolation(d, fake):
+    isolated = (u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+                | u2.DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED)
+    assert d.display(5).get_display_flags() == isolated
+    assert fake.last_rpc("getDisplayFlags") == [5]
+    assert d.display(5).is_display_focus_isolated() is True
+    assert d.is_display_focus_isolated(5) is True
+
+    # OWN_FOCUS without STEAL_TOP_FOCUS_DISABLED is the state that makes a
+    # virtual display steal the main screen's IME focus when its app starts.
+    fake.display_flags[5] = u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+    assert d.display(5).get_display_flags() == (
+        u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS)
+    assert d.display(5).is_display_focus_isolated() is False
+
+    # Unknown display or unavailable flags report -1 and are not isolated.
+    assert d.get_display_flags(99) == -1
+    assert d.is_display_focus_isolated(99) is False
+
+    for bad_display_id in (-1, True, "5", 1.5):
+        with pytest.raises(ValueError, match="display_id"):
+            d.get_display_flags(bad_display_id)
+        with pytest.raises(ValueError, match="display_id"):
+            d.is_display_focus_isolated(bad_display_id)
+
+
+def test_set_display_ime_policy_warns_when_display_is_not_focus_isolated(d, fake):
+    fake.display_flags[5] = u2.DISPLAY_FLAG_TRUSTED | u2.DISPLAY_FLAG_OWN_FOCUS
+    with pytest.warns(UserWarning, match="FLAG_STEAL_TOP_FOCUS_DISABLED"):
+        assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    # The policy itself was still applied and acknowledged.
+    assert d.get_display_ime_policy(5) == u2.DISPLAY_IME_POLICY_HIDE
+
+
+def test_set_display_ime_policy_does_not_warn_when_display_is_focus_isolated(d, fake):
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+    assert caught == []
+
+
+def test_set_display_ime_policy_tolerates_old_apk_without_get_display_flags(
+        d, monkeypatch):
+    class OlderRPC:
+        def setDisplayImePolicy(self, display_id, policy):
+            return True
+
+        def getDisplayFlags(self, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OlderRPC()))
+    assert d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE) is True
+
+
+def test_get_display_flags_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def getDisplayFlags(self, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.get_display_flags(5)
 
 
 def test_display_send_keys_falls_back_to_editable_node(d, fake):
@@ -863,8 +1041,310 @@ def test_display_send_keys_falls_back_to_editable_node(d, fake):
 
     d.display(5).send_keys("fallback")
     assert d.display(5)(resourceId=PACKAGE + ":id/secondary_input").get_text() == "fallback"
-    # The fallback field was clicked on display 5 before ACTION_SET_TEXT.
-    assert fake.last_rpc("click") == [360, 350, 100, 5]
+    # ACTION_SET_TEXT does not need focus; the fallback field is not clicked,
+    # which would steal the main display's keyboard.
+    assert fake.last_rpc("click") is None
+    assert fake.last_rpc("setText")[0]["displayId"] == 5
+    assert fake.last_rpc("setText")[1] == "fallback"
+
+
+def test_display_send_keys_non_ascii_uses_action_set_text_without_click(d, fake):
+    disp = d.display(5)
+    disp.send_keys("你好")
+    assert disp(className="android.widget.EditText").get_text() == "你好"
+    assert fake.rpc_calls_of("sendText") == []
+    assert fake.last_rpc("click") is None
+    selector, text = fake.last_rpc("setText")
+    assert selector["displayId"] == 5
+    assert text == "你好"
+
+
+def test_display_send_keys_control_chars_use_action_set_text(d, fake):
+    disp = d.display(5)
+    disp.send_keys("a\nb")
+    assert disp(className="android.widget.EditText").get_text() == "a\nb"
+    assert fake.rpc_calls_of("sendText") == []
+    assert fake.last_rpc("click") is None
+    assert fake.last_rpc("setText")[1] == "a\nb"
+
+
+def test_display_send_keys_falls_back_to_action_set_text_when_send_text_fails(
+        d, fake, monkeypatch):
+    disp = d.display(5)
+    monkeypatch.setattr(u2._Device, "send_text", lambda self, text, display_id=0: False)
+
+    assert disp.send_keys("hello") is True
+    assert disp(className="android.widget.EditText").get_text() == "hello"
+    assert fake.last_rpc("setText")[1] == "hello"
+    assert fake.last_rpc("click") is None
+
+
+def test_display_send_keys_falls_back_when_send_text_rpc_is_missing(
+        d, fake, monkeypatch):
+    disp = d.display(5)
+
+    def missing_send_text(self, text, display_id=0):
+        raise RPCUnknownError("sendText is not supported; upgrade u2.apk")
+
+    monkeypatch.setattr(u2._Device, "send_text", missing_send_text)
+    assert disp.send_keys("hello") is True
+    assert disp(className="android.widget.EditText").get_text() == "hello"
+    assert fake.last_rpc("setText")[1] == "hello"
+    assert fake.last_rpc("click") is None
+
+
+def test_display_swipe_ext_targets_its_display(d, fake):
+    disp = d.display(5)
+    disp.swipe_ext("up")
+    assert fake.last_rpc("swipe") == [360, 640, 360, 63, 55, 5]
+
+    disp.swipe_ext("left", box=(0, 0, 720, 1280))
+    assert fake.last_rpc("swipe") == [685, 640, 35, 640, 55, 5]
+
+
+def test_display_xpath_scroll_to_targets_its_display(d, fake):
+    disp = d.display(5)
+    assert disp.xpath.scroll_to("Missing", max_swipes=1) is None
+    assert fake.last_rpc("swipe") == [360, 640, 360, 320, 55, 5]
+
+
+def test_display_send_action_uses_directed_rpc_without_switching_ime(d, fake):
+    disp = d.display(5)
+    assert disp.send_action() is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+    assert disp.send_action(0) is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+    assert d.send_action(None, display_id=5) is True
+    assert fake.last_rpc("sendAction") == [0, 5]
+
+    for code in ("search", "done", "go", 3, 6, True):
+        with pytest.raises(ValueError, match="default editor action"):
+            disp.send_action(code)
+    assert len(fake.rpc_calls_of("sendAction")) == 3
+
+    assert not any(call[:2] == ["ime", "set"] for call in fake.shell_calls)
+    assert fake.broadcasts == []
+
+
+def test_send_action_default_display_keeps_ime_broadcast(d, fake):
+    d.send_action("search")
+    assert fake.broadcasts[-1] == ("ADB_KEYBOARD_EDITOR_CODE", {"code": "3"})
+    assert fake.rpc_calls_of("sendAction") == []
+
+
+def test_display_send_action_reports_old_apk(d, monkeypatch):
+    class OldRPC:
+        def sendAction(self, action, display_id):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.display(5).send_action()
+
+
+def test_virtual_display_flag_constants_match_display_manager():
+    expected = {
+        "PUBLIC": 0, "PRESENTATION": 1, "SECURE": 2,
+        "OWN_CONTENT_ONLY": 3, "AUTO_MIRROR": 4,
+        "CAN_SHOW_WITH_INSECURE_KEYGUARD": 5, "SUPPORTS_TOUCH": 6,
+        "ROTATES_WITH_CONTENT": 7, "DESTROY_CONTENT_ON_REMOVAL": 8,
+        "SHOULD_SHOW_SYSTEM_DECORATIONS": 9, "TRUSTED": 10,
+        "OWN_DISPLAY_GROUP": 11, "ALWAYS_UNLOCKED": 12,
+        "TOUCH_FEEDBACK_DISABLED": 13, "OWN_FOCUS": 14,
+        "DEVICE_DISPLAY_GROUP": 15, "STEAL_TOP_FOCUS_DISABLED": 16,
+        "ALLOWS_CONTENT_MODE_SWITCH": 17,
+    }
+    for name, bit in expected.items():
+        assert getattr(u2, "VIRTUAL_DISPLAY_FLAG_" + name) == 1 << bit
+
+
+def test_create_virtual_display_defaults(d, fake):
+    display_id = d.create_virtual_display()
+    assert display_id == 6
+    default_flags = (
+        u2.VIRTUAL_DISPLAY_FLAG_PUBLIC
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+        | u2.VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+        | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+        | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+        | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+        | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+        | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP
+        | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+    )
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "u2", SCREEN_SIZE[0], SCREEN_SIZE[1], 0, default_flags,
+        True, False, u2.DISPLAY_IME_POLICY_LOCAL,
+    ]
+    assert {"id": display_id, "width": SCREEN_SIZE[0],
+            "height": SCREEN_SIZE[1]} in d.displays()
+    assert d.window_size(display_id) == SCREEN_SIZE
+    assert d.get_display_ime_policy(display_id) == u2.DISPLAY_IME_POLICY_LOCAL
+    assert d.is_display_focus_isolated(display_id) is True
+    assert d.display(display_id).is_display_focus_isolated() is True
+
+
+def test_create_virtual_display_passes_configuration(d, fake):
+    flags = (u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+             | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+             | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH)
+    with pytest.warns(UserWarning, match="STEAL_TOP_FOCUS_DISABLED"):
+        display_id = d.create_virtual_display(
+            name="test-vd", width=1220, height=2712, dpi=320, flags=flags,
+            destroy_content=False, system_decorations=True,
+            ime_policy=u2.DISPLAY_IME_POLICY_HIDE)
+    assert display_id == 6
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "test-vd", 1220, 2712, 320, flags, False, True,
+        u2.DISPLAY_IME_POLICY_HIDE,
+    ]
+    assert fake.virtual_displays[display_id]["flags"] == (
+        flags | u2.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS)
+    assert d.get_display_ime_policy(display_id) == u2.DISPLAY_IME_POLICY_HIDE
+    # OWN_FOCUS without STEAL_TOP_FOCUS_DISABLED steals the main focus.
+    assert d.is_display_focus_isolated(display_id) is False
+
+
+def test_create_virtual_display_warns_when_flags_not_focus_isolated(d, fake):
+    import warnings
+    for flags in (0, u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS,
+                  u2.VIRTUAL_DISPLAY_FLAG_TRUSTED | u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS):
+        with pytest.warns(UserWarning, match="not focus-isolated"):
+            d.create_virtual_display(width=100, height=100, flags=flags)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        d.create_virtual_display(width=100, height=100)
+    assert caught == []
+
+
+def test_create_virtual_display_can_skip_ime_policy(d, fake):
+    with pytest.warns(UserWarning, match="not focus-isolated"):
+        d.create_virtual_display(width=720, height=1280, flags=0, ime_policy=None)
+    assert fake.last_rpc("createVirtualDisplay") == [
+        "u2", 720, 1280, 0, 0, True, False, -1,
+    ]
+    # Platform default (FALLBACK_DISPLAY) stays untouched.
+    assert d.get_display_ime_policy(6) == u2.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+
+
+def test_create_virtual_display_failure_raises(d, monkeypatch):
+    class RefusingRPC:
+        def createVirtualDisplay(self, *args):
+            return -1
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: RefusingRPC()))
+    with pytest.raises(RuntimeError, match="create_virtual_display"):
+        d.create_virtual_display(width=100, height=100)
+
+
+def test_create_virtual_display_rejects_invalid_configuration(d, fake):
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name="")
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name="  ")
+    with pytest.raises(ValueError, match="name"):
+        d.create_virtual_display(name=123)
+    for bad in (0, -1, True, "100", 1.5):
+        with pytest.raises(ValueError, match="width"):
+            d.create_virtual_display(width=bad, height=100)
+        with pytest.raises(ValueError, match="height"):
+            d.create_virtual_display(width=100, height=bad)
+    for bad in (-1, True, "0", 1.5):
+        with pytest.raises(ValueError, match="dpi"):
+            d.create_virtual_display(width=100, height=100, dpi=bad)
+        with pytest.raises(ValueError, match="flags"):
+            d.create_virtual_display(width=100, height=100, flags=bad)
+    with pytest.raises(ValueError, match="destroy_content"):
+        d.create_virtual_display(width=100, height=100, destroy_content=1)
+    with pytest.raises(ValueError, match="system_decorations"):
+        d.create_virtual_display(width=100, height=100, system_decorations="no")
+    for bad in (-1, 3, True, "0"):
+        with pytest.raises(ValueError, match="ime_policy"):
+            d.create_virtual_display(width=100, height=100, ime_policy=bad)
+    assert fake.rpc_calls_of("createVirtualDisplay") == []
+
+
+def test_resize_virtual_display(d, fake):
+    display_id = d.create_virtual_display(width=1220, height=2712)
+    assert d.resize_virtual_display(display_id, 720, 1280, 320) is True
+    assert fake.last_rpc("resizeVirtualDisplay") == [display_id, 720, 1280, 320]
+    assert d.window_size(display_id) == (720, 1280)
+    assert d.resize_virtual_display(display_id, 640, 960, 0) is True
+    assert fake.last_rpc("resizeVirtualDisplay") == [display_id, 640, 960, 0]
+    assert d.resize_virtual_display(99, 100, 100) is False
+
+    for bad in (0, -1, True, "100"):
+        with pytest.raises(ValueError, match="width"):
+            d.resize_virtual_display(display_id, bad, 100)
+        with pytest.raises(ValueError, match="height"):
+            d.resize_virtual_display(display_id, 100, bad)
+    for bad in (-1, True, "0", 1.5):
+        with pytest.raises(ValueError, match="dpi"):
+            d.resize_virtual_display(display_id, 100, 100, bad)
+    with pytest.raises(ValueError, match="display_id"):
+        d.resize_virtual_display(-1, 100, 100)
+
+
+def test_set_virtual_display_rotation(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    for rotation in (0, 1, 2, 3):
+        assert d.set_virtual_display_rotation(display_id, rotation) is True
+        assert fake.last_rpc("setVirtualDisplayRotation") == [display_id, rotation]
+        assert fake.virtual_displays[display_id]["rotation"] == rotation
+    assert d.set_virtual_display_rotation(99, 1) is False
+
+    for bad in (-1, 4, True, "1", 1.0):
+        with pytest.raises(ValueError, match="rotation"):
+            d.set_virtual_display_rotation(display_id, bad)
+    with pytest.raises(ValueError, match="display_id"):
+        d.set_virtual_display_rotation(-1, 0)
+
+
+def test_release_virtual_display(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    assert display_id in [display["id"] for display in d.displays()]
+    assert d.release_virtual_display(display_id) is True
+    assert fake.last_rpc("releaseVirtualDisplay") == [display_id]
+    assert display_id not in [display["id"] for display in d.displays()]
+    assert d.release_virtual_display(display_id) is False
+    with pytest.raises(ValueError, match="display_id"):
+        d.release_virtual_display(-1)
+
+
+def test_created_virtual_display_works_with_display_handle(d, fake):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    screen = d.display(display_id)
+    screen.click(0.5, 0.5)
+    assert fake.last_rpc("click") == [360, 640, 100, display_id]
+    screen.app_start(PACKAGE, activity=MAIN_ACTIVITY)
+    assert [
+        "am", "start", "-a", "android.intent.action.MAIN", "-c",
+        "android.intent.category.LAUNCHER", "--display", str(display_id), "-n",
+        "%s/%s" % (PACKAGE, MAIN_ACTIVITY),
+    ] in fake.shell_calls
+
+
+def test_virtual_display_rpcs_report_old_apk(d, monkeypatch):
+    class OldRPC:
+        def _missing(self, *args):
+            raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+
+        createVirtualDisplay = _missing
+        resizeVirtualDisplay = _missing
+        setVirtualDisplayRotation = _missing
+        releaseVirtualDisplay = _missing
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.create_virtual_display(width=100, height=100)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.resize_virtual_display(6, 100, 100)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.set_virtual_display_rotation(6, 1)
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.release_virtual_display(6)
 
 
 def test_display_handle_app_start_adds_display_option(d, fake):

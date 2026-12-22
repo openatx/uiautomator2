@@ -1,5 +1,44 @@
 <a name=""></a>
 
+## 0.5.8
+
+* `createVirtualDisplay` jsonrpc method: create a virtual display from the
+  server with a raw `VIRTUAL_DISPLAY_FLAG_*` bitmask (including `TRUSTED`,
+  `OWN_FOCUS` and `STEAL_TOP_FOCUS_DISABLED`), `destroy_content` /
+  `system_decorations` toggles, an auto-scaled `densityDpi=0`, and an IME
+  policy applied after creation. An internal drained ImageReader surface
+  keeps the display awake without a client capture pipeline
+* `resizeVirtualDisplay`, `setVirtualDisplayRotation` and
+  `releaseVirtualDisplay` jsonrpc methods for managing a created virtual
+  display (`setRotation` requires Android 16 / API 36)
+
+## 0.5.7
+
+* `sendAction` jsonrpc method: perform the focused editor's default IME action
+  (action 0 only; other codes are rejected) on a display as a directed editor
+  key, without switching the global default IME
+* `setText` on a secondary display no longer clicks the field before
+  ACTION_SET_TEXT (which focused the field and stole the main display's active
+  IME session / dismissed its keyboard)
+
+## 0.5.6
+
+* `getDisplayFlags` jsonrpc method: read `Display.getFlags()` so clients can
+  verify the `TRUSTED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED` flags that keep a
+  virtual display from stealing the main screen's IME focus
+* targeted key injection waits with `WAIT_FOR_RESULT` so a rejected target is
+  reported as not delivered instead of silently succeeding
+* secondary-display touch and swipe events set `FLAG_NO_FOCUS_CHANGE`, so a tap
+  on a virtual display does not move window focus away from the main screen
+
+## 0.5.5
+
+* `setDisplayImePolicy` / `getDisplayImePolicy` jsonrpc methods: hide the IME
+  on a virtual display (Android 12+, `setShouldShowIme` fallback on 10/11) so
+  an EditText focused there no longer opens the keyboard on the default
+  display or steals the global IME client from the main screen. The write is
+  verified with a read-back; false means the platform refused it
+
 ## 0.5.3
 
 * fix `instance(n)` selecting every later match, so `d(className="...")[n].child(...)`

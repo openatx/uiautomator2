@@ -586,6 +586,18 @@ public class UiDevice implements Searchable {
     }
 
     /**
+     * Performs the focused editor's default IME action on the specified display.
+     *
+     * @param action must be 0 for the field's default action
+     * @param displayId the target display ID
+     * @param targetUid uid of the app focused on that display, or -1 when unknown
+     * @return true when the editor action key was delivered
+     */
+    public boolean sendAction(int action, int displayId, int targetUid) {
+        return getInteractionController().sendAction(action, displayId, targetUid);
+    }
+
+    /**
      * Presses one or more keys.
      * <br/>
      * For example, you can simulate taking a screenshot on the device by pressing both the

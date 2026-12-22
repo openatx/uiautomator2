@@ -29,3 +29,5 @@ of the excerpt.
 | --- | --- |
 | `android13-top-level-resumed.txt` | <https://stackoverflow.com/posts/74851209/revisions> (Android 13+ output where the resumed activity is printed before the task blocks and the task has no `topResumedActivity=` line) |
 | `android10-stack.txt` | <http://www.k-beta.com/dump_activity.html> (Android 10 style `Stack #`/`TaskRecord` output, no `visible=` field) |
+| `android15-window-displays.txt` | Focus lines from <https://github.com/morluto/rea/issues/2996>, arranged with a secondary display before display 0. |
+| `android15-window-displays-system-window.txt` | Focus lines with a system window focused, using the shape reported in <https://github.com/morluto/rea/issues/2996>. |

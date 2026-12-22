@@ -106,6 +106,14 @@ To connect on a non-default port (default is `9008`):
 d = u2.connect('Q5S5T19611004599', port=9009)
 ```
 
+Pass `timeout` (seconds, default `10`) to fail fast when the device is
+unreachable. It bounds the wait for the device and the adb transport setup;
+remote `adb connect` is retried until the timeout expires:
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 Method 2: Serial number can be passed via environment variable `ANDROID_SERIAL`
 
 ```python
@@ -562,35 +570,124 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.keyevent("back")
     screen.long_press("back")
     screen.send_text("hello")            # key events, no IME focus
-    screen.send_keys("hello")            # ACTION_SET_TEXT on display 5
+    screen.send_keys("hello")            # ASCII key events; non-ASCII ACTION_SET_TEXT
+    screen.send_action()                 # default editor action, no IME switch
+    screen.swipe_ext("up")               # swipe stays on display 5
     screen.ime_window()                  # None: no IME window on display 5
     d.ime_window(0)                      # keyboard bounds on the main display
+    screen.get_display_flags()           # raw Display.getFlags() bitmask
+    screen.is_display_focus_isolated()   # TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    u2 can also create the virtual display itself, with configurable flags,
+    IME policy and lifecycle controls:
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay name (dumpsys display)
+        width=1220, height=2712,          # defaults to the main display size
+        dpi=320,                          # 0 = auto-scale from the main display
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False moves apps to the main display
+        system_decorations=False,         # True adds FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None leaves the platform default
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90, Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    All `VIRTUAL_DISPLAY_FLAG_*` constants are exported (`PUBLIC`,
+    `PRESENTATION`, `SECURE`, `OWN_CONTENT_ONLY`, `AUTO_MIRROR`,
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`, `SUPPORTS_TOUCH`,
+    `ROTATES_WITH_CONTENT`, `DESTROY_CONTENT_ON_REMOVAL`,
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`, `TRUSTED`, `OWN_DISPLAY_GROUP`,
+    `ALWAYS_UNLOCKED`, `TOUCH_FEEDBACK_DISABLED`, `OWN_FOCUS`,
+    `DEVICE_DISPLAY_GROUP`, `STEAL_TOP_FOCUS_DISABLED`,
+    `ALLOWS_CONTENT_MODE_SWITCH`). Omitting `flags` uses a focus-isolated
+    default set; `destroy_content`/`system_decorations` OR in their bits.
+    The server attaches an internal surface and keeps it drained so the
+    display is awake; the IME policy is applied with `setDisplayImePolicy`
+    after creation and the display is released again if creation or the
+    policy is refused. Older apks raise `RPCUnknownError`;
+    `set_virtual_display_rotation` returns `False` before Android 16 (API 36).
+
     On Android 13 (API 33) and newer the server resolves the uid of the app
     focused on the display and passes it to the platform's targeted injection.
-    An event whose target app is not focused is dropped: `press()` returns
-    `False` and does not retry an untargeted injection. A secondary display
-    whose focused uid cannot be resolved also reports the key as not sent; on
-    older systems the server keeps tagging the event with the display id.
-    `keyevent`/`long_press` always keep `input -d` as the last resort, which
-    follows the global input focus.
+    An event whose target app is not focused is dropped: `press()`,
+    `keyevent()` and `long_press()` return `False` and never retry through
+    `input -d keyevent`, which follows the global input focus and can reach
+    the main display's IME. A secondary display whose focused uid cannot be
+    resolved also reports the key as not sent; on older systems the server
+    keeps tagging the event with the display id. An older u2.apk without the
+    directed key RPCs raises `RPCUnknownError` with the upgrade hint.
 
     A virtual display cannot host the system IME: focusing an `EditText` there
-    (which `set_text` and `send_keys` do implicitly) asks the platform to show
-    the keyboard, and it always appears on the physical display. While it is
-    open, an untargeted key such as `back` may reach the IME instead of the
-    virtual display. `send_text` avoids this by typing with key events: it does
-    not focus the field or start an IME session, but only ASCII/Latin text can
-    be sent. Targeted text on a secondary display needs Android 13+ and a u2.apk
-    with the `sendText` RPC (an older apk raises `RPCUnknownError`); `False` can
-    also mean a prefix was typed, so clear the field before retrying.
+    asks the platform to show the keyboard, and it appears on another display.
+    The display IME policy
+    controls where it goes: `DISPLAY_IME_POLICY_LOCAL` (0) shows the keyboard
+    on the virtual display itself when it supports system decorations,
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY` (1, the platform default for virtual
+    displays) puts it on the physical display, and `DISPLAY_IME_POLICY_HIDE`
+    (2) never shows it. LOCAL is enough when the display can host the IME and
+    leaves the main screen's focus alone; HIDE is the safe choice when the
+    virtual display has no system decorations:
 
-    `send_keys` on a secondary display writes to its focused editable node and
-    falls back to the first `EditText` on that screen; it does not depend on
-    the global IME focus. `screen(className="android.widget.EditText").set_text(...)`
-    also works directly because ACTION_SET_TEXT does not require focus.
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    The call returns `True` only when the platform reports the policy back:
+    the hide policy needs Android 12 (API 31), older systems only have
+    `setShouldShowIme` (local vs fallback, no hide) and some ROMs ignore the
+    setting, so `False` means keep verifying with `ime_window(0)`. Display 0
+    is rejected: its policy belongs to the platform. Text keeps working
+    without a keyboard: `send_keys` types ASCII into a focused field with
+    directed key events and falls back to `ACTION_SET_TEXT` (without clicking
+    the field) for non-ASCII text. When the display's flags are read back and
+    lack focus isolation, `set_display_ime_policy` and
+    `create_virtual_display` emit a `UserWarning` so a hidden keyboard is not
+    mistaken for an isolated display.
+
+    IME policy is not the same as focus isolation. A virtual display keeps its
+    input focus away from the main screen only when it was created with
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED` (all three,
+    Android 14 / API 34+). With `OWN_FOCUS` alone the display becomes the top
+    focused display when an app starts on it, which unbinds the main screen's
+    IME client: the keyboard disappears and tapping the main input field does
+    not bring it back until the main activity is restarted. These flags are
+    decided at creation time: u2 can create displays with them through
+    `create_virtual_display()`, and reads any display's flags back with
+    `get_display_flags()` / `is_display_focus_isolated()`; neither hides the
+    fact that on Android 12/13 focus may still be briefly lost even with the
+    flags.
+    Coordinate gestures on a secondary display already inject display-scoped
+    motion events rather than shell input, and now set
+    `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap does not move window focus.
+    A read-back that says HIDE alone does not prove the IME client is
+    isolated: also watch `ime_window(0)` and `is_display_focus_isolated()`.
+
+    `send_keys` on a secondary display sends ASCII to its focused editable
+    node with directed key events (the `send_text` path), so it neither
+    focuses a field nor starts an IME session; non-ASCII text falls back to the
+    first `EditText` on that screen with ACTION_SET_TEXT without clicking it.
+    `screen(className="android.widget.EditText").set_text(...)` also works
+    directly because ACTION_SET_TEXT does not require focus and the server
+    skips the focus click on a secondary display. `send_action()` on a
+    display uses a directed editor key for the field's default action instead
+    of switching the global default IME; explicit action codes cannot be
+    carried by key injection and are rejected on a secondary display.
+    `swipe_ext` / `xpath.scroll_to` stay on the display handle.
 
     `app_stop(package)` is still package-level: Android only has `--display`
     for starting an activity, not for force-stopping a package. When a display
@@ -620,6 +717,13 @@ Selector is a handy mechanism to identify a specific UI object in the current wi
 ```python
 # Select the object with text 'Clock' and its className is 'android.widget.TextView'
 d(text='Clock', className='android.widget.TextView')
+# Make selector reusable
+from uiautomator2 import Selector
+clock_icon = Selector(text='Clock', className='android.widget.TextView')
+# Use selector as positional argument
+d(clock_icon)
+# Use selector as keyword argument
+d(selector=clock_icon)
 ```
 
 Selector supports the below parameters. Refer to [UiSelector Java doc](http://developer.android.com/tools/help/uiautomator/UiSelector.html) for detailed information.
@@ -972,6 +1076,16 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   d(scrollable=True).scroll.vertical.to(text="Security")
   ```
 
+  For long lists, pass `http_timeout` to any scroll action. Use a positive
+  number of seconds up to 2147483.647 per request. Omit it or pass `None`
+  to use the default. On timeout, the client attempts to restart the
+  uiautomator server and retries the request once. This can interrupt a
+  gesture or repeat a scroll. The element wait timeout is unchanged.
+
+  ```python
+  d(scrollable=True).scroll.to(text="Security", http_timeout=600)
+  ```
+
 ### Input Method (IME)
 
 > The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
@@ -987,6 +1101,7 @@ d.clear_text() # Clear all content in the input field
 # Automatically performs Enter, Search, etc., based on input field requirements. Added in version 3.1
 d.send_action()
 # Can also specify the IME action, e.g., d.send_action("search"). Supports go, search, send, next, done, previous.
+# Explicit codes are process-wide AdbKeyboard actions; a display handle only supports send_action() / 0.
 
 d.hide_keyboard() # Hide the soft keyboard
 ```

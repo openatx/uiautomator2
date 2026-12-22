@@ -638,12 +638,12 @@ class XMLElement(object):
             path = re.sub(r"\[\d+\]", "", path)  # remove indexes
         return path
 
-    def center(self):
-        """
-        Returns:
-            (x, y)
-        """
-        return self.offset(0.5, 0.5)
+    def center(self, offset: Optional[Tuple[float, float]] = None) -> Tuple[int, int]:
+        """Return the point at the given fractions of width and height, defaulting to the center."""
+        if offset is None:
+            offset = (0.5, 0.5)
+        px, py = offset
+        return self.offset(px, py)
 
     def offset(self, px: float = 0.0, py: float = 0.0):
         """

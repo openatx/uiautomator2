@@ -80,7 +80,7 @@ public final class InputManager {
     public static boolean injectInputEventTargeted(InputEvent inputEvent, int targetUid) {
         try {
             return Bridge.getInstance().getInputManager()
-                    .injectInputEvent(inputEvent, INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH, targetUid);
+                    .injectInputEvent(inputEvent, INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT, targetUid);
         } catch (Throwable t) {
             Ln.d("Targeted injection through InputManager unavailable: "
                     + t.getClass().getSimpleName());
@@ -93,7 +93,7 @@ public final class InputManager {
             Object manager = cls.getMethod("getInstance").invoke(null);
             Method method = cls.getMethod("injectInputEvent", InputEvent.class, int.class, int.class);
             return (boolean) method.invoke(manager, inputEvent,
-                    INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH, targetUid);
+                    INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT, targetUid);
         } catch (Throwable t) {
             Ln.d("Targeted injection unavailable: " + t.getClass().getSimpleName());
             return false;

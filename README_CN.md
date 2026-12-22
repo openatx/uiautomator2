@@ -101,6 +101,14 @@ d = u2.connect('Q5S5T19611004599') # alias for u2.connect_usb('123456f')
 print(d.info)
 ```
 
+可以通过 `timeout`（秒，默认 `10`）指定连接超时，避免设备网络异常时一直等待。
+该超时同时限制等待设备和连接阶段的 adb 操作时间；远程设备的 `adb connect`
+会在超时时间内重试：
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 方法2: 序列号可以通过环境变量传递 `ANDROID_SERIAL`
 
 
@@ -551,30 +559,106 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen.keyevent("back")
     screen.long_press("back")
     screen.send_text("hello")            # 按键注入，不聚焦、不弹输入法
-    screen.send_keys("你好")             # 通过 ACTION_SET_TEXT 写入副屏
+    screen.send_keys("hello")            # ASCII 按键注入；非 ASCII 用 ACTION_SET_TEXT
+    screen.send_action()                 # 默认输入法动作，不切换全局输入法
+    screen.swipe_ext("up")               # 滑动留在屏幕 5
     screen.ime_window()                  # None：屏幕 5 没有输入法窗口
     d.ime_window(0)                      # 主屏键盘矩形
+    screen.get_display_flags()           # 原始 Display.getFlags() 位掩码
+    screen.is_display_focus_isolated()   # 是否具备 TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
     screen.app_start("com.tencent.mm")   # am start --display 5
     ```
 
+    u2 也可以自己创建虚拟屏，并配置 flags、IME 策略和生命周期：
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay 名称（dumpsys display）
+        width=1220, height=2712,          # 默认使用主屏尺寸
+        dpi=320,                          # 0 = 按主屏自动缩放
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False 时 App 挪到主屏而不是销毁
+        system_decorations=False,         # True 加上 FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None 保持平台默认策略
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90，Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    `VIRTUAL_DISPLAY_FLAG_*` 常量全部导出（`PUBLIC`、`PRESENTATION`、
+    `SECURE`、`OWN_CONTENT_ONLY`、`AUTO_MIRROR`、
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`、`SUPPORTS_TOUCH`、
+    `ROTATES_WITH_CONTENT`、`DESTROY_CONTENT_ON_REMOVAL`、
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`、`TRUSTED`、`OWN_DISPLAY_GROUP`、
+    `ALWAYS_UNLOCKED`、`TOUCH_FEEDBACK_DISABLED`、`OWN_FOCUS`、
+    `DEVICE_DISPLAY_GROUP`、`STEAL_TOP_FOCUS_DISABLED`、
+    `ALLOWS_CONTENT_MODE_SWITCH`）。不传 `flags` 时使用默认的焦点隔离组合；
+    `destroy_content` / `system_decorations` 为 true 时把对应位或进去。
+    server 会挂一块内部 surface 并持续消费，保证虚拟屏处于亮屏状态；IME
+    策略在创建后通过 `setDisplayImePolicy` 应用，创建或策略被拒绝时会释放
+    该虚拟屏。旧 u2.apk 会抛 `RPCUnknownError`；
+    `set_virtual_display_rotation` 在 Android 16（API 36）之前返回 `False`。
+
     Android 13（API 33）及以上，server 会解析该屏前台 App 的 uid 并调用平台的
-    定向注入：目标 App 不在焦点时事件会被丢弃，`press()` 返回 `False`，不会
-    改走非定向注入；副屏拿不到 focused uid 时同样返回未发送。系统更低时
-    server 仍只给事件打 displayId 标签。`keyevent`/`long_press` 始终保留
-    `input -d` 作为最后回退，该命令会按全局输入焦点路由。
+    定向注入：目标 App 不在焦点时事件会被丢弃，`press()`、`keyevent()` 和
+    `long_press()` 返回 `False`，绝不会回退到 `input -d keyevent`——该命令
+    按全局输入焦点路由，可能打到主屏输入法。副屏拿不到 focused uid 时同样
+    返回未发送；系统更低时 server 仍只给事件打 displayId 标签。旧 u2.apk
+    没有定向按键 RPC 时会抛带升级提示的 `RPCUnknownError`。
 
-    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点（`set_text` 和
-    `send_keys` 都会隐式聚焦）会请求显示键盘，而键盘总是出现在物理屏。键盘
-    弹着时，未定向的 `back` 等按键可能被主屏输入法收到，虚拟屏收不到。
-    `send_text` 用按键注入文字，不聚焦输入框、不建立输入法会话，因此不会弹
-    键盘；但它只支持 ASCII/拉丁字符。副屏定向文字需要 Android 13+ 以及带
-    `sendText` RPC 的 u2.apk（旧 apk 会抛 `RPCUnknownError`）；返回 `False`
-    时可能已经输入了前缀，重试前请先清空输入框。
+    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点会请求显示键盘，
+    而键盘会出现在某块屏幕上。显示器的 IME 策略决定它去哪：
+    `DISPLAY_IME_POLICY_LOCAL`（0）在支持系统
+    装饰的虚拟屏上把键盘显示在虚拟屏本地，主屏焦点不受影响；
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`（1，虚拟屏的平台默认值）把键盘
+    放到物理屏；`DISPLAY_IME_POLICY_HIDE`（2）则完全不显示键盘。虚拟屏能承载
+    输入法时用 LOCAL 即可；没有系统装饰的虚拟屏用 HIDE 最稳妥：
 
-    副屏 `send_keys` 优先写入该屏 focused 的可编辑节点，找不到时回退到该屏
-    第一个 `EditText`，不依赖全局 IME 的焦点；
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    返回 `True` 表示平台回读到了设置的策略：hide 需要 Android 12（API 31），
+    更低版本只有 `setShouldShowIme`（local/fallback，没有 hide），个别 ROM
+    会忽略设置，所以 `False` 时请继续用 `ime_window(0)` 验证键盘状态。
+    主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
+    不受影响：`send_keys` 对 focused 输入框里的 ASCII 走定向按键注入，非
+    ASCII 才回退到不点击输入框的 `ACTION_SET_TEXT`，都不会请求键盘。如果
+    回读到的 display flags 缺少焦点隔离，`set_display_ime_policy` 和
+    `create_virtual_display` 会发出 `UserWarning`，避免把“键盘已隐藏”
+    误当成“焦点已隔离”。
+
+    IME policy ≠ 焦点隔离。虚拟屏只有同时带
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED`（三者缺一
+    不可，Android 14 / API 34+）才不会抢走主屏输入焦点。只有 `OWN_FOCUS` 时，
+    在副屏启动 App 会让它成为顶层焦点屏，把主屏的 IME client 解绑：键盘消失，
+    点主屏输入框也拉不回来，必须重启主屏 Activity。这些 flag 只能在建屏时
+    指定：u2 可以用 `create_virtual_display()` 带着它们建屏，也可以用
+    `get_display_flags()` / `is_display_focus_isolated()` 回读任意屏幕的标志；
+    同时注意 Android 12/13 即使 flag 齐全，焦点仍可能短暂丢失。
+    副屏的坐标手势本来就注入带 displayId 的 MotionEvent（不是 shell input），
+    现在还带上 `MotionEvent.FLAG_NO_FOCUS_CHANGE`，点击不会触发窗口/焦点切换。
+    回读到 HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)` 和
+    `is_display_focus_isolated()`。
+
+    副屏 `send_keys` 对 focused 可编辑节点里的 ASCII 走定向按键注入（与
+    `send_text` 同路径），不聚焦、不启动 IME 会话；非 ASCII 才回退到该屏
+    第一个 `EditText` 的 ACTION_SET_TEXT，且不点击输入框。
     `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，
-    因为 ACTION_SET_TEXT 不要求焦点。
+    因为 ACTION_SET_TEXT 不要求焦点，server 在副屏上会跳过聚焦点击。
+    `send_action()` 在副屏走定向输入法按键，执行输入框默认动作，不切换全局
+    默认输入法；按键注入无法携带具体 action code，显式动作码在副屏会被拒绝。
+    `swipe_ext` 和 `xpath.scroll_to` 也都会留在该屏幕。
 
     `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
     `--display`，强制停止没有屏幕参数。指定 display 时，`app_start` 不会走
@@ -594,6 +678,13 @@ Selector is a handy mechanism to identify a specific UI object in the current wi
 ```python
 # Select the object with text 'Clock' and its className is 'android.widget.TextView'
 d(text='Clock', className='android.widget.TextView')
+# Make selector reusable
+from uiautomator2 import Selector
+clock_icon = Selector(text='Clock', className='android.widget.TextView')
+# Use selector as positional argument
+d(clock_icon)
+# Use selector as keyword argument
+d(selector=clock_icon)
 ```
 
 Selector supports below parameters. Refer to [UiSelector Java doc](http://developer.android.com/tools/help/uiautomator/UiSelector.html) for detailed information.
@@ -925,6 +1016,15 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
   d(scrollable=True).scroll.to(text="Security")
   ```
 
+  滚动长列表时，可以给任意 `scroll` 操作传入 `http_timeout`，指定每次 HTTP
+  请求的超时时间（单位为秒，须大于零且不超过 2147483.647）。省略或传入 `None` 时使用默认值。
+  请求超时后，客户端会尝试重启 uiautomator 服务，并重试一次请求。
+  这可能中断当前手势或重复滚动。元素等待时间保持不变。
+
+  ```python
+  d(scrollable=True).scroll.to(text="Security", http_timeout=600)
+  ```
+
 ### 输入法
 
 > 输入法（`com.github.uiautomator2/.AdbKeyboard`）已内置在 `u2.apk` 中，`uiautomator2 init` 或 `d.set_input_ime()` 会自动安装，无需另外安装输入法 APK。
@@ -939,6 +1039,7 @@ d.clear_text() # 清除输入框所有内容
 
 d.send_action() # 根据输入框的需求，自动执行回车、搜索等指令, Added in version 3.1
 # 也可以指定发送的输入法action, eg: d.send_action("search") 支持 go, search, send, next, done, previous
+# 显式动作码走全局 AdbKeyboard，屏幕句柄只支持 send_action() / 0
 
 d.hide_keyboard() # 隐藏输入法
 ```

@@ -50,12 +50,40 @@ class Selector(dict):
     }
     __mask, __childOrSibling, __childOrSiblingSelector = "mask", "childOrSibling", "childOrSiblingSelector"
 
-    def __init__(self, **kwargs):
-        super(Selector, self).__setitem__(self.__mask, 0)
-        super(Selector, self).__setitem__(self.__childOrSibling, [])
-        super(Selector, self).__setitem__(self.__childOrSiblingSelector, [])
-        for k in kwargs:
-            self[k] = kwargs[k]
+    def __init__(self, selector=None, **kwargs):
+        super().__init__()
+
+        # Initialize internal fields (bypass __setitem__ to avoid mask update)
+        dict.__setitem__(self, self.__mask, 0)
+        dict.__setitem__(self, self.__childOrSibling, [])
+        dict.__setitem__(self, self.__childOrSiblingSelector, [])
+
+        # Extract source selector (support both positional and kwarg)
+        if selector is not None:
+            if not isinstance(selector, Selector):
+                raise TypeError(f"selector must be Selector instance, got {type(selector).__name__}")
+            self._copy_from(selector)
+
+        # Apply remaining kwargs (triggers __setitem__ + mask update)
+        for k, v in kwargs.items():
+            self[k] = v
+
+    def _copy_from(self, other):
+        """Internal: deep copy from another Selector (shared by __init__ and clone)."""
+        # Copy mask directly
+        dict.__setitem__(self, self.__mask, other[self.__mask])
+
+        # Shallow copy of child/sibling list
+        dict.__setitem__(self, self.__childOrSibling, other[self.__childOrSibling][:])
+
+        # Deep copy of nested selectors
+        dict.__setitem__(self, self.__childOrSiblingSelector,
+                         [s.clone() for s in other[self.__childOrSiblingSelector]])
+
+        # Copy normal fields (triggers __setitem__ to update mask)
+        for key, value in other.items():
+            if key not in {self.__mask, self.__childOrSibling, self.__childOrSiblingSelector}:
+                self[key] = value
 
     def __str__(self):
         """ remove useless part for easily debugger """
@@ -85,25 +113,24 @@ class Selector(dict):
                   self).__setitem__(self.__mask,
                                     self[self.__mask] & ~self.__fields[k][0])
 
-    def clone(self):
-        kwargs = dict((k, self[k]) for k in self if k not in [
-            self.__mask, self.__childOrSibling, self.__childOrSiblingSelector
-        ])
-        selector = Selector(**kwargs)
-        for v in self[self.__childOrSibling]:
-            selector[self.__childOrSibling].append(v)
-        for s in self[self.__childOrSiblingSelector]:
-            selector[self.__childOrSiblingSelector].append(s.clone())
-        return selector
+    def __deepcopy__(self, memo):
+        """Support copy.deepcopy() - delegates to our clean clone logic."""
+        return self.clone()
 
-    def child(self, **kwargs):
+    def clone(self):
+        """Return a deep clone of this Selector."""
+        new_selector = Selector()
+        new_selector._copy_from(self)
+        return new_selector
+
+    def child(self, selector=None, **kwargs):
         self[self.__childOrSibling].append("child")
-        self[self.__childOrSiblingSelector].append(Selector(**kwargs))
+        self[self.__childOrSiblingSelector].append(Selector(selector, **kwargs))
         return self
 
-    def sibling(self, **kwargs):
+    def sibling(self, selector=None, **kwargs):
         self[self.__childOrSibling].append("sibling")
-        self[self.__childOrSiblingSelector].append(Selector(**kwargs))
+        self[self.__childOrSiblingSelector].append(Selector(selector, **kwargs))
         return self
 
     def update_instance(self, i):
@@ -176,21 +203,32 @@ class _Fling(_ActionProxy):
 
 
 class _Scroll(_ActionProxy):
-    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, **kwargs):
+    def __call__(self, steps=SCROLL_STEPS, max_swipes=500, *, http_timeout: Optional[float] = None, **kwargs):
+        # Keep the client timeout out of the target selector and the device RPC arguments.
+        rpc_kwargs = {}
+        if http_timeout is not None:
+            if isinstance(http_timeout, bool) or not isinstance(http_timeout, (int, float)):
+                raise TypeError("http_timeout must be an int or float")
+            # Windows socket timeouts must fit in a signed 32-bit millisecond count.
+            max_timeout = (2**31 - 1) / 1000
+            if not 0 < http_timeout <= max_timeout:
+                raise ValueError(f"http_timeout must be positive and at most {max_timeout} seconds")
+            rpc_kwargs["http_timeout"] = http_timeout
+
         # More steps slows the swipe and prevents contents from being flung too far
         if self.action in ["forward", "backward"]:
             method = self.jsonrpc.scrollForward if self.action == "forward" else self.jsonrpc.scrollBackward
-            return method(self.selector, self._vertical, steps)
+            return method(self.selector, self._vertical, steps, **rpc_kwargs)
         elif self.action == "toBeginning":
             return self.jsonrpc.scrollToBeginning(self.selector,
                                                   self._vertical, max_swipes,
-                                                  steps)
+                                                  steps, **rpc_kwargs)
         elif self.action == "toEnd":
             return self.jsonrpc.scrollToEnd(self.selector, self._vertical,
-                                            max_swipes, steps)
+                                            max_swipes, steps, **rpc_kwargs)
         elif self.action == "to":
             return self.jsonrpc.scrollTo(self.selector, Selector(**kwargs),
-                                         self._vertical)
+                                         self._vertical, **rpc_kwargs)
 
 
 class UiObject(object):
@@ -324,7 +362,7 @@ class UiObject(object):
         x, y = self.center()
         return self._session_call("long_click", x, y, duration, use_swipe=use_swipe)
 
-    def drag_to(self, *args, **kwargs):
+    def drag_to(self, *args, **kwargs) -> bool:
         duration = kwargs.pop('duration', 0.5)
         timeout = kwargs.pop('timeout', None)
         self.must_wait(timeout=timeout)
@@ -339,7 +377,10 @@ class UiObject(object):
                 return self.jsonrpc.dragTo(self.selector, x, y, steps)
 
             return drag2xy(*args, **kwargs)
-        dest_selector = Selector(**kwargs)
+        if len(args) == 1 and isinstance(args[0], Selector):
+            dest_selector = args[0].clone()
+        else:
+            dest_selector = Selector(*args, **kwargs)
         if display_id is not None and "displayId" not in dest_selector:
             dest_selector["displayId"] = display_id
         return self.jsonrpc.dragTo(self.selector, dest_selector, steps)
@@ -456,6 +497,14 @@ class UiObject(object):
         return self.set_text(text)
 
     def set_text(self, text, timeout=None):
+        """Set the field text with ACTION_SET_TEXT.
+
+        ACTION_SET_TEXT does not need focus; for a secondary-display selector
+        the server skips the focus click, so an active IME session on the main
+        display is not interrupted. Use ``Device.send_text`` /
+        ``DisplayProxy.send_text`` when typing ASCII text that must not touch
+        IME state at all.
+        """
         self.must_wait(timeout=timeout)
         if not text:
             return self.jsonrpc.clearTextField(self.selector)
@@ -473,14 +522,15 @@ class UiObject(object):
         return self.get_text()
 
     def clear_text(self, timeout=None):
+        """Clear the field text without clicking/focusing the field."""
         self.must_wait(timeout=timeout)
         return self.set_text(None)
 
-    def child(self, **kwargs):
-        return UiObject(self.session, self.selector.clone().child(**kwargs))
+    def child(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+        return UiObject(self.session, self.selector.clone().child(selector, **kwargs))
 
-    def sibling(self, **kwargs):
-        return UiObject(self.session, self.selector.clone().sibling(**kwargs))
+    def sibling(self, selector: Optional[Selector] = None, **kwargs) -> 'UiObject':
+        return UiObject(self.session, self.selector.clone().sibling(selector, **kwargs))
 
     child_selector, from_parent = child, sibling
 
@@ -584,44 +634,44 @@ class UiObject(object):
 
         return Iter()
 
-    def right(self, **kwargs):
+    def right(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def onrightof(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect2["left"] - rect1["right"] if top < bottom else -1
 
-        return self.__view_beside(onrightof, **kwargs)
+        return self.__view_beside(onrightof, selector, **kwargs)
 
-    def left(self, **kwargs):
+    def left(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def onleftof(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect1["left"] - rect2["right"] if top < bottom else -1
 
-        return self.__view_beside(onleftof, **kwargs)
+        return self.__view_beside(onleftof, selector, **kwargs)
 
-    def up(self, **kwargs):
+    def up(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def above(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect1["top"] - rect2["bottom"] if left < right else -1
 
-        return self.__view_beside(above, **kwargs)
+        return self.__view_beside(above, selector, **kwargs)
 
-    def down(self, **kwargs):
+    def down(self, selector: Optional[Selector] = None, **kwargs) -> Optional['UiObject']:
         def under(rect1, rect2):
             left, top, right, bottom = intersect(rect1, rect2)
             return rect2["top"] - rect1["bottom"] if left < right else -1
 
-        return self.__view_beside(under, **kwargs)
+        return self.__view_beside(under, selector, **kwargs)
 
-    def __view_beside(self, onsideof, **kwargs):
+    def __view_beside(self, onsideof, selector: Optional[Selector] = None, **kwargs):
         bounds = self.info["bounds"]
         if "displayId" in self.selector:
             kwargs.setdefault("displayId", self.selector["displayId"])
         min_dist, found = -1, None
-        info_list = UiObject(self.session, Selector(**kwargs)).info_list()
+        info_list = UiObject(self.session, Selector(selector, **kwargs)).info_list()
         for index, info in enumerate(info_list):
             dist = onsideof(bounds, info["bounds"])
             if dist >= 0 and (min_dist < 0 or dist < min_dist):
-                ui_selector = Selector(**kwargs)
+                ui_selector = Selector(selector, **kwargs)
                 ui_selector.update_instance(index)
                 min_dist, found = dist, UiObject(self.session, ui_selector)
         return found
@@ -641,6 +691,9 @@ class UiObject(object):
         Args:
             dimension (str): one of "vert", "vertically", "vertical", "horizontal", "horiz", "horizental", "horizentally"
             action (str): one of "forward", "backward", "toBeginning", "toEnd", "to"
+            http_timeout (float): positive timeout per HTTP request attempt, up to 2147483.647 seconds.
+                On timeout the client attempts a server restart and retries once.
+                The element wait timeout is unchanged.
         """
         return _Scroll(self.jsonrpc, self.selector)
 
