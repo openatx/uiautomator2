@@ -40,7 +40,7 @@ class Screenrecord:
         return self
 
     def _iter_minicap(self):
-        # since we do not know the originally renamed/refactored attrib/method of path2u we will manually constrct the address using string f
+        # since we do not know the originally renamed/refactored attrib/method of path2u we will manually construct the address using string f
         # http_url = self._d.path2url("/minicap")
         http_url = f"{self._d.address}/minicap"
         ws_url = re.sub("^http", "ws", http_url)

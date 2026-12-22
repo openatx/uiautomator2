@@ -274,7 +274,7 @@ CHANGES
 2.7.2
 -----
 
-* update adbutils which buildin adb.exe for windows
+* update adbutils which has built-in adb.exe for windows
 * rewrite part of init code
 
 2.7.1
@@ -650,7 +650,7 @@ CHANGES
 * update readme
 * add missing dep:adbutils
 * update xpath doc, add set\_text to xpath
-* remove uiautomator2/adbutils.py, use thirdparty adbutils
+* remove uiautomator2/adbutils.py, use third-party adbutils
 * add quickstart, fix healthcheck for OnePlus
 * fix screenshot method
 * say goodbye to python2 and welcome python3
@@ -1086,7 +1086,7 @@ CHANGES
 * update document
 * screenshot return PIL.Image
 * ref |> update function app\_start(..) can input packagename and activity to start app
-* update doc to lastest
+* update doc to latest
 * add selector long\_click, update some doc
 * add example test
 * set default port to 7912

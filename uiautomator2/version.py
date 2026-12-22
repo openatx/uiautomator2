@@ -71,4 +71,4 @@ __apk_version__ = __u2_version__
 # 0.1.5 add singlefight for minicap and minitouch, proxy dial-timeout change 30 to 10
 # 0.1.4 phone remote control
 # 0.1.2 /download support
-# 0.1.1 minicap buildin
+# 0.1.1 minicap built-in
