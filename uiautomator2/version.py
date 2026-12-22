@@ -19,7 +19,7 @@ __u2_version__ = '0.5.9'
 # Kept for backwards compatibility: third-party tools still import this name.
 __apk_version__ = __u2_version__
 
-# __atx_agent_version__ = '0.10.1' # sync.sh verison should also be updated
+# __atx_agent_version__ = '0.10.1' # sync.sh version should also be updated
 # 0.10.1 update androidbinary version, https://github.com/openatx/atx-agent/issues/115
 # 0.10.0 remove tunnel code, use androidx.test.runner
 # 0.9.6 fix security reason for remote control device

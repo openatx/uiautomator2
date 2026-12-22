@@ -90,7 +90,7 @@ exercised on every CI run.
 
 
 ## ViewConfiguration
-Default configuration can retrived from [/android/view/ViewConfiguration.java](https://android.googlesource.com/platform/frameworks/base/+/master/core/java/android/view/ViewConfiguration.java)
+Default configuration can retrieved from [/android/view/ViewConfiguration.java](https://android.googlesource.com/platform/frameworks/base/+/master/core/java/android/view/ViewConfiguration.java)
 
 > Unit: ms
 

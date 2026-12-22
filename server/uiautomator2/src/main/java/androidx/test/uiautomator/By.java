@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  */
 public class By {
 
-    /** This class is not meant to be instanciated */
+    /** This class is not meant to be instantiated */
     private By() { }
 
 

@@ -293,7 +293,7 @@ public class UiDevice implements Searchable {
     /**
      * Enables or disables layout hierarchy compression.
      *
-     * If compression is enabled, the layout hierarchy derived from the Acessibility
+     * If compression is enabled, the layout hierarchy derived from the Accessibility
      * framework will only contain nodes that are important for uiautomator
      * testing. Any unnecessary surrounding layout nodes that make viewing
      * and searching the hierarchy inefficient are removed.

@@ -207,5 +207,5 @@ class InputMethodMixIn(AbstractShell):
     
     @deprecated(reason="use set_input_ime instead")
     def wait_fastinput_ime(self, timeout=5.0):
-        """ wait FastInputIME is ready (Depreacated in version 3.1) """
+        """ wait FastInputIME is ready (Deprecated in version 3.1) """
         pass

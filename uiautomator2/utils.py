@@ -255,14 +255,14 @@ def thread_safe_wrapper(fn: typing.Callable):
 
 def is_version_compatiable(expect_version: str, actual_version: str) -> bool:
     """
-    Check if the actual version is compatiable with the expect version
+    Check if the actual version is compatible with the expect version
 
     Args:
         expect_version: expect version, e.g. 1.0.0
         actual_version: actual version, e.g. 1.0.0
 
     Returns:
-        bool: True if compatiable, otherwise False
+        bool: True if compatible, otherwise False
     """
     def _parse_version(version: str):
         return tuple(map(int, version.split(".")))

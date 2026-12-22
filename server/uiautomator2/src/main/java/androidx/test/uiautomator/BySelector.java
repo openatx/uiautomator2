@@ -67,7 +67,7 @@ public class BySelector {
     final List<BySelector> mChildSelectors = new LinkedList<>();
 
 
-    /** Clients should not instanciate this class directly. Use the {@link By} factory class instead. */
+    /** Clients should not instantiate this class directly. Use the {@link By} factory class instead. */
     BySelector() { }
 
     /**

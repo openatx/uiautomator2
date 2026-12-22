@@ -197,7 +197,7 @@ CHANGES
 2.9.4
 -----
 
-* fix recover logic when atx-agent is not responsing
+* fix recover logic when atx-agent is not responding
 
 2.9.3
 -----
@@ -224,7 +224,7 @@ CHANGES
 2.8.6
 -----
 
-* add init into connect\_usb for compability
+* add init into connect\_usb for compatibility
 
 2.8.5
 -----
@@ -323,7 +323,7 @@ CHANGES
 2.5.7
 -----
 
-* fix click on infinitly display not working bug
+* fix click on infinitely display not working bug
 * add recommended article
 * support generate all docs by sphinx
 * fix docs generate with sphinx, not very well
@@ -705,7 +705,7 @@ CHANGES
 0.1.10
 ------
 
-* remove cmd:init from fire.Fire, fix forward error when muti device connect to one machine
+* remove cmd:init from fire.Fire, fix forward error when multi device connect to one machine
 * upgrade atx-agent
 * ext\_xpath support
 * remove 3.7
@@ -1000,7 +1000,7 @@ CHANGES
 * open identify activity with am start -n
 * fix deprecated warn error
 * deprecated set\_click\_post\_delay
-* add deault wait\_timeout  set support
+* add default wait\_timeout  set support
 * add retry to prevent screenshot error on some special conditions
 * update screenshot to support opencv
 * update atx agent version
