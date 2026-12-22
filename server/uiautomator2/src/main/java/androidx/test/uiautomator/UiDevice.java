@@ -1654,21 +1654,64 @@ public class UiDevice implements Searchable {
     Context getUiContext(int displayId) {
         Context context = mUiContexts.get(displayId);
         if (context == null) {
+            Context base = mInstrumentation.getContext();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 final Display display = getDisplayById(displayId);
                 if (display != null) {
-                    context = Api31Impl.createWindowContext(mInstrumentation.getContext(), display);
+                    context = createWindowContextOrFallback(base, display);
                 } else {
                     // The display may be null because it may be private display, for example. In
                     // such a case, use the instrumentation's context instead.
-                    context = mInstrumentation.getContext();
+                    context = base;
                 }
             } else {
-                context = mInstrumentation.getContext();
+                context = base;
             }
             mUiContexts.put(displayId, context);
         }
         return context;
+    }
+
+    /**
+     * Creates a window context on API 31+, falling back to {@code base} when the platform
+     * rejects it.
+     *
+     * On Android 17 (API 37) a process started through app_process has no
+     * ApplicationSharedMemory initialized, so Context.createWindowContext() throws
+     * IllegalStateException while attaching to the display area. The base context still
+     * exposes resources and configuration; falling back keeps density and ViewConfiguration
+     * lookups working instead of breaking every selector on that platform.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    static Context createWindowContextOrFallback(Context base, Display display) {
+        try {
+            Context context = Api31Impl.createWindowContext(base, display);
+            if (context != null) {
+                return context;
+            }
+            Log.w(TAG, "createWindowContext returned null, using base context");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "createWindowContext failed, using base context", e);
+        }
+        return base;
+    }
+
+    /**
+     * Returns the density of {@code displayId} from the display metrics, without needing a
+     * window context (which may be unavailable on Android 17).
+     */
+    float getDisplayDensity(int displayId) {
+        Display display = getDisplayById(displayId);
+        if (display != null) {
+            DisplayMetrics metrics = new DisplayMetrics();
+            display.getRealMetrics(metrics);
+            if (metrics.density > 0) {
+                return metrics.density;
+            }
+        }
+        Context uiContext = getUiContext(displayId);
+        int densityDpi = uiContext.getResources().getConfiguration().densityDpi;
+        return (float) densityDpi / DisplayMetrics.DENSITY_DEFAULT;
     }
 
     public UiAutomation getUiAutomation() {
