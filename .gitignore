@@ -114,5 +114,7 @@ docs/*.rst
 
 .DS_Store
 *.lock
+# GitHub's workflow lockfile, written by `gh actions-lock`, is tracked
+!.github/workflows/actions.lock
 junit.xml
 .opencode/

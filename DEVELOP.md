@@ -75,6 +75,17 @@ cd server
 ./gradlew lint test assembleDebug     # same commands as the server workflow
 ```
 
+## Workflow actions
+
+Every action a workflow uses must be in `.github/workflows/actions.lock`. After
+changing a `uses:` line, rerun the [actions-lock extension](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+at the repository root and commit the lockfile with the change:
+
+```
+gh extension install github/gh-actions-lock   # once
+gh actions-lock
+```
+
 ## Tests
 
 ```
