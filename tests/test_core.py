@@ -6,7 +6,8 @@ from unittest.mock import Mock, mock_open, patch
 
 import pytest
 
-from uiautomator2.core import BasicUiautomatorServer
+from uiautomator2.core import BasicUiautomatorServer, _http_request
+from uiautomator2.exceptions import HTTPError, HTTPTimeoutError
 
 
 @pytest.fixture
@@ -107,3 +108,42 @@ class TestCheckDeviceFileHash:
         
         # Verify the result is False (file not found on device)
         assert result is False
+
+
+class TestJsonrpcCall:
+    """Test the jsonrpc_call retry behaviour"""
+
+    def test_retry_on_connection_reset(self, mock_server):
+        """ConnectionResetError restarts the server and retries the RPC"""
+        server, mock_dev = mock_server
+        server._debug = False
+        server._device_server_port = 9008
+
+        with patch(
+            "uiautomator2.core._jsonrpc_call",
+            side_effect=[ConnectionResetError("connection reset"), "ok"],
+        ) as mock_call, patch.object(server, "stop_uiautomator") as mock_stop, patch.object(
+            server, "start_uiautomator"
+        ) as mock_start:
+            result = server.jsonrpc_call("ping")
+
+        assert result == "ok"
+        mock_stop.assert_called_once()
+        mock_start.assert_called_once()
+        assert mock_call.call_count == 2
+
+
+class TestHttpRequestErrors:
+    """Test that stdlib socket errors from the raw HTTPConnection are translated"""
+
+    def test_broken_pipe_becomes_http_error(self):
+        with patch("uiautomator2.core.AdbHTTPConnection") as mock_conn_cls:
+            mock_conn_cls.return_value.__enter__.side_effect = BrokenPipeError("broken pipe")
+            with pytest.raises(HTTPError):
+                _http_request(Mock(), 9008, "GET", "/ping")
+
+    def test_socket_timeout_becomes_http_timeout_error(self):
+        with patch("uiautomator2.core.AdbHTTPConnection") as mock_conn_cls:
+            mock_conn_cls.return_value.__enter__.side_effect = TimeoutError("timed out")
+            with pytest.raises(HTTPTimeoutError):
+                _http_request(Mock(), 9008, "GET", "/ping")

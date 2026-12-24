@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from http.client import HTTPConnection
@@ -155,6 +156,13 @@ def _http_request(dev: adbutils.AdbDevice, device_port: int, method: str, path: 
     except requests.Timeout as e:
         raise HTTPTimeoutError(f"HTTP request timeout: {e}") from e
     except requests.RequestException as e:
+        raise HTTPError(f"HTTP request failed: {e}") from e
+    except OSError as e:
+        # The raw HTTPConnection path on top of adb raises stdlib socket
+        # errors (ConnectionResetError, BrokenPipeError, socket.timeout, ...)
+        # instead of requests exceptions; translate them the same way.
+        if isinstance(e, (TimeoutError, socket.timeout)):
+            raise HTTPTimeoutError(f"HTTP request timeout: {e}") from e
         raise HTTPError(f"HTTP request failed: {e}") from e
 
 
