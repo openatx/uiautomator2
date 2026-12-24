@@ -58,9 +58,11 @@ def test_init_prefers_the_serial_flag_over_the_positional_serial(monkeypatch, in
     assert init_args[0].serial_optional == "other"
 
 
-def test_purge_removes_fallback_apk_dir(monkeypatch):
+def test_purge_removes_only_fallback_apk_file(monkeypatch):
     dev = Mock()
     monkeypatch.setattr(cli.adbutils.adb, "device", lambda serial: dev)
     cli.cmd_purge(Mock(serial="bff1234"))
     commands = [c[0][0] for c in dev.shell.call_args_list]
-    assert ["rm", "-rf", "/data/local/tmp/u2dir"] in commands
+    assert ["rm", "-f", "/data/local/tmp/u2dir/u2.apk"] in commands
+    assert ["rmdir", "/data/local/tmp/u2dir"] in commands
+    assert ["rm", "-rf", "/data/local/tmp/u2dir"] not in commands
