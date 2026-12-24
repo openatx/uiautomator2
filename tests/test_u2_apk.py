@@ -6,10 +6,12 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import adbutils
 import pytest
 from adbutils import FileInfo
 
-from uiautomator2.core import DEFAULT_APK_PATH, BasicUiautomatorServer, get_apk_path, launch_uiautomator
+from uiautomator2.core import (
+    DEFAULT_APK_PATH, FALLBACK_APK_PATH, BasicUiautomatorServer, get_apk_path, launch_uiautomator)
 
 DEVICE_DIR_MODE = 0o040755
 DEVICE_FILE_MODE = 0o100644
@@ -130,6 +132,78 @@ class TestSetupApk:
 
         mock_dev.shell.assert_called_once_with(["mkdir", "-p", "/data/local/tmp/other"])
         assert mock_dev.sync.push.call_args[0][1] == "/data/local/tmp/other/u2.apk"
+
+    def test_failed_push_removes_target_and_retries(self, mock_server):
+        """A device-side FAIL is retried once after removing the stale target"""
+        server, mock_dev = mock_server
+        mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
+        mock_dev.sync.push.side_effect = [adbutils.AdbError("FAIL"), None]
+
+        server._setup_apk()
+
+        assert [c[0][1] for c in mock_dev.sync.push.call_args_list] == [
+            DEFAULT_APK_PATH, DEFAULT_APK_PATH]
+        assert ["rm", "-rf", DEFAULT_APK_PATH] in [
+            c[0][0] for c in mock_dev.shell.call_args_list]
+        assert server._apk_path == DEFAULT_APK_PATH
+
+    def test_failed_push_falls_back_to_second_path(self, mock_server):
+        """When the default path keeps failing, push somewhere else"""
+        server, mock_dev = mock_server
+        mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
+        mock_dev.sync.push.side_effect = [
+            adbutils.AdbError("FAIL"), adbutils.AdbError("FAIL"), None]
+
+        server._setup_apk()
+
+        assert server._apk_path == FALLBACK_APK_PATH
+        assert [c[0][1] for c in mock_dev.sync.push.call_args_list] == [
+            DEFAULT_APK_PATH, DEFAULT_APK_PATH, FALLBACK_APK_PATH]
+        assert ["mkdir", "-p", "/data/local/tmp/u2dir"] in [
+            c[0][0] for c in mock_dev.shell.call_args_list]
+
+    def test_fallback_path_reuses_existing_apk(self, mock_server):
+        """An up-to-date apk at the fallback path does not need pushing"""
+        server, mock_dev = mock_server
+        size = 3
+
+        def stat(path):
+            if path == FALLBACK_APK_PATH:
+                return file_info(DEVICE_FILE_MODE, size, path)
+            return file_info(0, 0, path)
+
+        mock_dev.sync.stat.side_effect = stat
+        mock_dev.sync.push.side_effect = [adbutils.AdbError("FAIL"), adbutils.AdbError("FAIL")]
+
+        server._setup_apk()
+
+        assert server._apk_path == FALLBACK_APK_PATH
+        assert mock_dev.sync.push.call_count == 2
+
+    def test_custom_path_failure_is_raised_without_fallback(self, mock_server):
+        """An explicit U2_APK_PATH is not silently replaced"""
+        server, mock_dev = mock_server
+        server._apk_path = "/data/local/tmp/other/u2.apk"
+        mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
+        mock_dev.sync.push.side_effect = adbutils.AdbError("FAIL")
+
+        with pytest.raises(adbutils.AdbError, match="U2_APK_PATH"):
+            server._setup_apk()
+
+        assert server._apk_path == "/data/local/tmp/other/u2.apk"
+        assert mock_dev.sync.push.call_count == 2
+
+    def test_transport_error_is_not_retried_as_push_failure(self, mock_server):
+        """A missing device surfaces immediately so the caller can reconnect"""
+        server, mock_dev = mock_server
+        mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
+        mock_dev.sync.push.side_effect = adbutils.AdbError("device 'abc' not found")
+
+        with pytest.raises(adbutils.AdbError, match="device 'abc' not found"):
+            server._setup_apk()
+
+        assert mock_dev.sync.push.call_count == 1
+        assert server._apk_path == DEFAULT_APK_PATH
 
 
 class TestLaunchUiautomator:

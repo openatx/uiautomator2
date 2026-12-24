@@ -31,6 +31,17 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SERVER_PORT = 9008
 DEFAULT_APK_PATH = "/data/local/tmp/u2.apk"
+# Used when the default path cannot be written (stale file owned by another
+# user, risk-control software blocking the path, ...). A subdirectory created
+# by the shell user is usually writable when /data/local/tmp itself is not.
+FALLBACK_APK_PATH = "/data/local/tmp/u2dir/u2.apk"
+
+
+def _is_push_failure(error: Exception) -> bool:
+    message = str(error).strip()
+    # adbutils discards the device-side error text and only raises the 4 byte
+    # sync status, so a refused SEND arrives as a bare "FAIL".
+    return message == "FAIL" or message.startswith("Push not complete")
 
 
 def get_apk_path() -> str:
@@ -422,24 +433,54 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
     def _setup_apk(self, dev: Optional[adbutils.AdbDevice] = None):
         if dev is None:
             dev = self._dev
-        target_path = self._apk_path
+        with with_package_resource("assets/u2.apk") as apk_path:
+            try:
+                self._install_apk(dev, apk_path, self._apk_path)
+                return
+            except adbutils.AdbError as e:
+                if self._apk_path != DEFAULT_APK_PATH or not _is_push_failure(e):
+                    raise adbutils.AdbError(
+                        "failed to push u2.apk to %s (%s); set U2_APK_PATH to a writable path on the device"
+                        % (self._apk_path, e)) from e
+                logger.warning(
+                    "push u2.apk to %s failed (%s), trying %s instead",
+                    self._apk_path, e, FALLBACK_APK_PATH)
+            try:
+                self._install_apk(dev, apk_path, FALLBACK_APK_PATH)
+            except adbutils.AdbError as e:
+                raise adbutils.AdbError(
+                    "failed to push u2.apk to %s and %s (%s); set U2_APK_PATH to a writable path on the device"
+                    % (self._apk_path, FALLBACK_APK_PATH, e)) from e
+            self._apk_path = FALLBACK_APK_PATH
+
+    def _install_apk(self, dev: adbutils.AdbDevice, apk_path: str, target_path: str):
         if dev.sync.stat(target_path).mode & stat.S_IFDIR:
             # Some devices already have a directory at the apk path. adb push
             # would then write <path>/u2.apk while size check and CLASSPATH
             # still use the directory, so the server never starts.
             logger.warning("%s is a directory on device, removing it", target_path)
             dev.shell(["rm", "-rf", target_path])
-        with with_package_resource("assets/u2.apk") as apk_path:
-            if self._check_device_file_size(apk_path, target_path, dev=dev):
-                logger.debug("file u2.apk already pushed")
-            else:
-                # a custom U2_APK_PATH may point into a directory that does
-                # not exist yet
-                parent_dir = os.path.dirname(target_path)
-                if parent_dir:
-                    dev.shell(["mkdir", "-p", parent_dir])
-                logger.debug("push %s -> %s", apk_path, target_path)
-                dev.sync.push(apk_path, target_path, check=True)
+        if self._check_device_file_size(apk_path, target_path, dev=dev):
+            logger.debug("file u2.apk already pushed")
+            return
+        # a custom U2_APK_PATH may point into a directory that does not exist
+        parent_dir = os.path.dirname(target_path)
+        if parent_dir:
+            dev.shell(["mkdir", "-p", parent_dir])
+        logger.debug("push %s -> %s", apk_path, target_path)
+        try:
+            dev.sync.push(apk_path, target_path, check=True)
+        except adbutils.AdbError as e:
+            if not _is_push_failure(e):
+                raise
+            # A half-pushed file, or a file we are not allowed to overwrite,
+            # makes the device reject SEND before any data is transferred.
+            logger.debug("push to %s failed (%s), removing target and retrying", target_path, e)
+            try:
+                dev.shell(["rm", "-rf", target_path])
+            except adbutils.AdbError:
+                logger.debug("failed to remove %s", target_path, exc_info=True)
+            dev.sync.push(apk_path, target_path, check=True)
 
     def _setup_jar(self):
         """Deprecated, use _setup_apk instead """
