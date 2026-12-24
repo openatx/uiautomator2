@@ -14,7 +14,7 @@ import adbutils
 
 import uiautomator2 as u2
 from uiautomator2 import enable_pretty_logging
-from uiautomator2.core import DEFAULT_SERVER_PORT, check_port
+from uiautomator2.core import DEFAULT_SERVER_PORT, FALLBACK_APK_PATH, check_port
 from uiautomator2.utils import with_package_resource
 from uiautomator2.version import __version__
 
@@ -63,6 +63,9 @@ def cmd_purge(args):
     dev.shell(["rm", "/data/local/tmp/minicap.so"])
     dev.shell(["rm", "/data/local/tmp/minitouch"])
     dev.shell(["rm", "/data/local/tmp/u2.apk"])
+    # only remove our own apk, the directory may hold files from a custom U2_APK_PATH
+    dev.shell(["rm", "-f", FALLBACK_APK_PATH])
+    dev.shell(["rmdir", str(pathlib.PurePosixPath(FALLBACK_APK_PATH).parent)])
     dev.shell(["rm", "/data/local/tmp/u2.jar"])
     logger.info("minicap, minitouch, u2.apk removed")
     logger.info("com.github.uiautomator2 uninstalled, all done !!!")

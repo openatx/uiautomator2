@@ -149,6 +149,11 @@ adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
 `Push not complete, expect pushed ...`. A directory found at the apk path is now
 removed before pushing.
 
+If the device still rejects the push (`adbutils.AdbError: FAIL`), uiautomator2
+removes the target file and retries once. If the default path remains
+unwritable, the connection automatically falls back to
+`/data/local/tmp/u2dir/u2.apk`; an explicit `U2_APK_PATH` is never overridden.
+
 If your device scans `/data/local/tmp` (risk-control software), or if that
 directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
 environment variable. The whole path is the apk file itself; its parent
