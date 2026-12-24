@@ -289,11 +289,13 @@ class XPathEntry(object):
         # FIXME(ssx): 还差一个检测是否到底的功能
         assert max_swipes > 0
         target = self(xpath)
-        for i in range(max_swipes):
-            if target.exists:
+        for i in range(max_swipes + 1):
+            el = target.match()
+            if el:
                 self._d.swipe_ext(direction, 0.1)  # 防止元素停留在边缘
-                return target.get_last_match()
-            self._d.swipe_ext(direction, 0.5)
+                return target.match() or el  # the swipe moved the element
+            if i < max_swipes:
+                self._d.swipe_ext(direction, 0.5)
         return None
 
     def __call__(self, xpath: str, source: Optional[Union[str, PageSource]] = None) -> "DeviceXPathSelector":
@@ -807,10 +809,10 @@ class DeviceXMLElement(XMLElement):
     ) -> Union["XMLElement", None]:
         assert max_swipes > 0
         target = self._parent(xpath)
-        for i in range(max_swipes):
+        for i in range(max_swipes + 1):
             if target.exists:
                 return target.get_last_match()
-            if not self.scroll(direction):
+            if i == max_swipes or not self.scroll(direction):
                 break
         return None
 
