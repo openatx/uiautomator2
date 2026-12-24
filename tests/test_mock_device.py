@@ -21,6 +21,7 @@ from PIL import Image
 
 import uiautomator2 as u2
 from uiautomator2.exceptions import RPCUnknownError, UiObjectNotFoundError, XPathElementNotFoundError
+from uiautomator2.watcher import WatchContext
 
 
 @pytest.fixture
@@ -519,6 +520,68 @@ def test_watch_context_runs_callbacks(d, fake):
     assert fake.last_rpc("click") == [540.0, 1160.0]
     assert not d(text="Continue").exists
     assert context._run() is False
+
+
+def test_watcher_callback_arguments(d):
+    received = []
+    d.watcher.when("Continue").call(lambda d, el, selector, source: received.append((d, el.text, selector, source)))
+
+    assert d.watcher.run() is True
+    device, text, selector, source = received[0]
+    assert device is d
+    assert text == "Continue"
+    assert selector.exists
+    assert "Continue" in str(source._xml_content)
+
+
+def test_watcher_keeps_running_after_a_callback_with_a_wrong_argument(d, fake):
+    d.watcher.when("Continue").call(lambda element: None)
+    d.watcher.run()
+    assert d.watcher.triggering is False
+
+    d.watcher.remove()
+    d.watcher.when("Continue").click()
+    assert d.watcher.run() is True
+    assert fake.last_rpc("click") == [540.0, 1160.0]
+
+
+@pytest.fixture
+def fast_watch_context(monkeypatch):
+    run_forever = WatchContext._run_forever
+    monkeypatch.setattr(WatchContext, "_run_forever", lambda self, interval: run_forever(self, 0.01))
+
+
+def test_watch_context_keeps_watching_after_an_error(d, fake, monkeypatch, fast_watch_context):
+    errors = [RuntimeError("dump failed")]
+    dump_hierarchy = d.dump_hierarchy
+
+    def flaky_dump_hierarchy():
+        if errors:
+            raise errors.pop()
+        return dump_hierarchy()
+
+    monkeypatch.setattr(d, "dump_hierarchy", flaky_dump_hierarchy)
+
+    context = d.watch_context(autostart=False)
+    context.when("Continue").click()
+    context.wait_stable(seconds=0.5, timeout=10)
+    context.stop()
+
+    assert errors == []
+    assert fake.last_rpc("click") == [540.0, 1160.0]
+
+
+def test_watch_context_is_not_stable_while_the_checks_fail(d, monkeypatch, fast_watch_context):
+    def broken_dump_hierarchy():
+        raise RuntimeError("dump failed")
+
+    monkeypatch.setattr(d, "dump_hierarchy", broken_dump_hierarchy)
+
+    context = d.watch_context(autostart=False)
+    context.when("Continue").click()
+    with pytest.raises(TimeoutError):
+        context.wait_stable(seconds=0.5, timeout=1.5)
+    context.stop()
 
 
 def test_settings_operation_delay(d, fake):
