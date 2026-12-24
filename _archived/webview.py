@@ -42,7 +42,7 @@ class WebviewDriver():
 class BrowserTab():
     def __init__(self, tab):
         self._tab = tab
-        # I donot know why should call, Runtime.enable() ..., as I know, chromedriver call that.
+        # I do not know why should call, Runtime.enable() ..., as I know, chromedriver call that.
         # self._call("Runtime.enable")
         # self._call("Page.enable")
 

@@ -101,7 +101,7 @@ public class UiScrollable extends UiCollection {
      * scroll search.
      * See {@link #getChildByDescription(UiSelector, String, boolean)}
      *
-     * @param childPattern {@link UiSelector} for a child in a scollable layout element
+     * @param childPattern {@link UiSelector} for a child in a scrollable layout element
      * @param text Content-description to find in the children of
      * the <code>childPattern</code> match
      * @return {@link UiObject} representing the child element that matches the search conditions
@@ -123,7 +123,7 @@ public class UiScrollable extends UiCollection {
      * representing the element matching the selector (not the child element in its
      * subhierarchy containing the content-description).
      *
-     * @param childPattern {@link UiSelector} for a child in a scollable layout element
+     * @param childPattern {@link UiSelector} for a child in a scrollable layout element
      * @param text Content-description to find in the children of 
      * the <code>childPattern</code> match (may be a partial match)
      * @param allowScrollSearch set to true if scrolling is allowed
@@ -147,8 +147,8 @@ public class UiScrollable extends UiCollection {
      * matches the selector you provided. The search is performed without
      * scrolling and only on visible elements.
      *
-     * @param childPattern {@link UiSelector} for a child in a scollable layout element
-     * @param instance int number representing the occurance of 
+     * @param childPattern {@link UiSelector} for a child in a scrollable layout element
+     * @param instance int number representing the occurrence of 
      * a <code>childPattern</code> match
      * @return {@link UiObject} representing the child element that matches the search conditions
      */

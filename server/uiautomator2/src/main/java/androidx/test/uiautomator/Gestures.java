@@ -57,7 +57,7 @@ class Gestures {
      * @return The {@link PointerGesture} representing this click.
      */
     public static PointerGesture click(Point point, long duration, int displayId) {
-        // A click is a touch down and touch up over the same point with an optional delay inbetween
+        // A click is a touch down and touch up over the same point with an optional delay in between
         return new PointerGesture(point, displayId).pause(duration);
     }
 

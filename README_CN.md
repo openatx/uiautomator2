@@ -441,7 +441,7 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
 
     ```python
     # swipe from point(x0, y0) to point(x1, y1) then to point(x2, y2)
-    # time will speed 0.2s bwtween two points
+    # time will speed 0.2s between two points
     d.swipe_points([(x0, y0), (x1, y1), (x2, y2)], 0.2))
     ```
 

@@ -68,3 +68,13 @@ norecursedirs = ["server", ".*", "_darcs", "build", "CVS", "dist", "node_modules
 [tool.isort]
 # keep the imported Android sources as they were in the old server repository
 skip = ["server"]
+
+[tool.codespell]
+# Ref: https://github.com/codespell-project/codespell#using-a-config-file
+# gradlew* - generated Gradle wrapper scripts
+skip = '.git,.git-meta,.gitignore,.gitattributes,.*cache,.venv,.tox,.eggs,*.egg-info,__pycache__,*.pdf,*.svg,*.css,*.min.*,.npm,*/i18n/*,*/build/*,go.sum,gradlew,gradlew.bat'
+check-hidden = true
+# Ignore camelCase and PascalCase identifiers (common in code), e.g. pinchIn, pressEnter
+ignore-regex = '\b[a-z]+[A-Z]\w*\b|\b[A-Z][a-z]+[A-Z]\w*\b'
+# nd - loop bound variable in server/uicore Java sources
+ignore-words-list = 'nd'

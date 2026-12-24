@@ -13,13 +13,13 @@ except importlib.metadata.PackageNotFoundError:  # bare source checkout, not ins
 
 # device side server apk version, keep in sync with server/VERSION
 # (tests/test_version.py checks it), see release note for details
-# <https://github.com/openatx/uiautomator2/releases/tag/u2-0.5.9>
-__u2_version__ = '0.5.9'
+# <https://github.com/openatx/uiautomator2/releases/tag/u2-0.5.10>
+__u2_version__ = '0.5.10'
 
 # Kept for backwards compatibility: third-party tools still import this name.
 __apk_version__ = __u2_version__
 
-# __atx_agent_version__ = '0.10.1' # sync.sh verison should also be updated
+# __atx_agent_version__ = '0.10.1' # sync.sh version should also be updated
 # 0.10.1 update androidbinary version, https://github.com/openatx/atx-agent/issues/115
 # 0.10.0 remove tunnel code, use androidx.test.runner
 # 0.9.6 fix security reason for remote control device
@@ -71,4 +71,4 @@ __apk_version__ = __u2_version__
 # 0.1.5 add singlefight for minicap and minitouch, proxy dial-timeout change 30 to 10
 # 0.1.4 phone remote control
 # 0.1.2 /download support
-# 0.1.1 minicap buildin
+# 0.1.1 minicap built-in

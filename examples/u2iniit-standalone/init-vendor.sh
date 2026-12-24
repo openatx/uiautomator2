@@ -3,7 +3,7 @@
 
 set -e
 
-# Verisons modify here
+# Versions modify here
 ATX_AGENT_VERSION=0.3.0
 UIAUTOMATOR_APK_VERSION=1.0.13
 

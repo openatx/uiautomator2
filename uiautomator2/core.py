@@ -482,7 +482,7 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             if "already registered" in output:
                 raise AccessibilityServiceAlreadyRegisteredError(output)
             if self._process.pool() is not None:
-                raise LaunchUiAutomationError("server quit unexpectly", output_buffer)
+                raise LaunchUiAutomationError("server quit unexpectedly", output_buffer)
             if self._check_alive(dev):
                 return
             time.sleep(.5)

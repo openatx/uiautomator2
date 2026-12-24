@@ -57,7 +57,7 @@ public class AccessibilityNodeInfoDumper {
      * Using {@link AccessibilityNodeInfo} this method will walk the layout hierarchy
      * and generates an xml dump into the /data/local/window_dump.xml
      * @param root The root accessibility node.
-     * @param rotation The rotaion of current display
+     * @param rotation The rotation of current display
      * @param width The pixel width of current display
      * @param height The pixel height of current display
      */
@@ -80,7 +80,7 @@ public class AccessibilityNodeInfoDumper {
      * and generates an xml dump to the location specified by <code>dumpFile</code>
      * @param root The root accessibility node.
      * @param dumpFile The file to dump to.
-     * @param rotation The rotaion of current display
+     * @param rotation The rotation of current display
      * @param width The pixel width of current display
      * @param height The pixel height of current display
      */

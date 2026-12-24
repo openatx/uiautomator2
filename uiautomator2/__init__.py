@@ -511,7 +511,7 @@ class _Device(_BaseClient):
     def swipe_points(self, points: List[Tuple[int, int]], duration: float = 0.5, display_id: int = 0):
         """
         Args:
-            points: is point array containg at least one point object. eg [[200, 300], [210, 320]]
+            points: is point array containing at least one point object. eg [[200, 300], [210, 320]]
             duration: duration to inject between two points
             display_id (int): target display ID
 
@@ -1141,7 +1141,7 @@ class _Device(_BaseClient):
     def serial(self) -> str:
         """
         If connected with USB, here should return self._serial
-        When this situation happends
+        When this situation happens
 
             d = u2.connect_usb("10.0.0.1:5555")
             d.serial # should be "10.0.0.1:5555"
@@ -1465,7 +1465,7 @@ class _AppMixIn(AbstractShell):
         """ Wait until app launched
         Args:
             package_name (str): package name
-            timeout (float): maxium wait time
+            timeout (float): maximum wait time
             front (bool): wait until app is current app
 
         Returns:
@@ -1686,8 +1686,8 @@ class _DeprecatedMixIn: # pragma: no cover
                 """
                 Args:
                     wait_timeout: seconds of max wait time if toast now show right now
-                    cache_timeout: depreacated
-                    default: default messsage to return when no toast show up
+                    cache_timeout: deprecated
+                    default: default message to return when no toast show up
 
                 Returns:
                     None or toast message
