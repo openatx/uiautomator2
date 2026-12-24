@@ -438,7 +438,9 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
                 self._install_apk(dev, apk_path, self._apk_path)
                 return
             except adbutils.AdbError as e:
-                if self._apk_path != DEFAULT_APK_PATH or not _is_push_failure(e):
+                if not _is_push_failure(e):
+                    raise
+                if self._apk_path != DEFAULT_APK_PATH:
                     raise adbutils.AdbError(
                         "failed to push u2.apk to %s (%s); set U2_APK_PATH to a writable path on the device"
                         % (self._apk_path, e)) from e
@@ -448,6 +450,8 @@ class BasicUiautomatorServer(AbstractUiautomatorServer):
             try:
                 self._install_apk(dev, apk_path, FALLBACK_APK_PATH)
             except adbutils.AdbError as e:
+                if not _is_push_failure(e):
+                    raise
                 raise adbutils.AdbError(
                     "failed to push u2.apk to %s and %s (%s); set U2_APK_PATH to a writable path on the device"
                     % (self._apk_path, FALLBACK_APK_PATH, e)) from e

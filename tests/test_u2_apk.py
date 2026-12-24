@@ -197,12 +197,28 @@ class TestSetupApk:
         """A missing device surfaces immediately so the caller can reconnect"""
         server, mock_dev = mock_server
         mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
-        mock_dev.sync.push.side_effect = adbutils.AdbError("device 'abc' not found")
+        mock_dev.sync.push.side_effect = adbutils.AdbTimeout("device 'abc' not found")
 
-        with pytest.raises(adbutils.AdbError, match="device 'abc' not found"):
+        with pytest.raises(adbutils.AdbTimeout) as exc_info:
             server._setup_apk()
 
+        assert str(exc_info.value) == "device 'abc' not found"
+        assert "U2_APK_PATH" not in str(exc_info.value)
         assert mock_dev.sync.push.call_count == 1
+        assert server._apk_path == DEFAULT_APK_PATH
+
+    def test_fallback_transport_error_is_not_wrapped(self, mock_server):
+        """A transport failure while pushing the fallback keeps its type"""
+        server, mock_dev = mock_server
+        mock_dev.sync.stat.return_value = file_info(0, 0, server._apk_path)
+        mock_dev.sync.push.side_effect = [
+            adbutils.AdbError("FAIL"), adbutils.AdbError("FAIL"), adbutils.AdbTimeout("closed")]
+
+        with pytest.raises(adbutils.AdbTimeout) as exc_info:
+            server._setup_apk()
+
+        assert str(exc_info.value) == "closed"
+        assert "U2_APK_PATH" not in str(exc_info.value)
         assert server._apk_path == DEFAULT_APK_PATH
 
 
