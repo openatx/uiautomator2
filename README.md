@@ -742,9 +742,11 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 * children
 
   ```python
-  # get the children or grandchildren
+  # Match a child or a deeper descendant
   d(className="android.widget.ListView").child(text="Bluetooth")
   ```
+
+  To select [only direct children](XPATH.md#direct-children-and-descendants), use `d.xpath('//android.widget.ListView/*').all()`.
 
 * siblings
 

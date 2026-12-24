@@ -60,10 +60,9 @@ def main():
     d.xpath('//*[@text="私人FM"]').parent() # 定位到父元素
     d.xpath('//*[@text="私人FM"]').parent("@android:list") # 定位到最近的符合条件的祖先元素, 没有则返回 None
 
-	# 包含child的时候，不建议在使用多条件的xpath，因为容易搞混
-	d.xpath('@android:id/list').child('/android.widget.TextView').click()
-	# 等价于下面这个
-	# d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').click()
+    # 点击列表直接子节点中的第一个 TextView
+    d.xpath('@android:id/list').child('/android.widget.TextView').click()
+    # 等价于 d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').click()
 ```
 
 >下面的代码为了方便就不写`import`和`main`了，默认存在`d`这个变量
@@ -112,13 +111,21 @@ for el in d.xpath('//android.widget.EditText').all():
     el.click() # click operation
     print(el.elem) # 输出lxml解析出来的Node
     print(el.text)
-
-# child操作
-d.xpath('@android:id/list').child('/android.widget.TextView').click()
-等价于 d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').all()
 ```
 
-高级查找语法
+### 直接子节点和后代节点
+
+`d(className="android.widget.ListView").child(text="Bluetooth")` 可能匹配到更深层的节点。
+使用 XPath 时，`/` 只查找下一级，`//` 会查找所有层级的后代节点。
+
+```python
+parent = d.xpath('@android:id/list')
+children = parent.child('/*').all()  # 所有直接子节点
+direct = parent.child('/android.widget.TextView').all()  # 仅直接子节点中的 TextView
+descendants = parent.child('//android.widget.TextView').all()  # 包括嵌套在其他控件中的 TextView
+```
+
+### 高级查找语法
 
 > Added in version 3.1
 
