@@ -247,6 +247,32 @@ def test_xpath_element_center_offset(offset, expected):
     assert el.center(offset=offset) == expected
 
 
+def _list_page(*rows):
+    nodes = "".join(
+        '<node class="TextView" text="{}" bounds="[0,{}][1080,{}]" />'.format(row, 100 * i, 100 * i + 100)
+        for i, row in enumerate(rows))
+    return '<hierarchy><node class="ListView" resource-id="list" bounds="[0,0][1080,1920]">{}</node></hierarchy>'.format(nodes)
+
+
+def test_xpath_element_scroll_returns_false_at_the_end():
+    d = Mock(wait_timeout=0)
+    el = XPathEntry(d)("@list")
+
+    d.dump_hierarchy.side_effect = [_list_page("a", "b"), _list_page("a", "b"), _list_page("b", "c")]
+    assert el.scroll() is True
+
+    d.dump_hierarchy.side_effect = [_list_page("b", "c")] * 3
+    assert el.scroll() is False
+
+
+def test_xpath_element_scroll_to_stops_at_the_end():
+    d = Mock(wait_timeout=0)
+    d.dump_hierarchy.return_value = _list_page("a", "b")
+
+    assert XPathEntry(d)("@list").scroll_to("missing", max_swipes=10) is None
+    assert d.swipe.call_count == 1
+
+
 def test_xpath_element_center_truncates_fractional_pixels():
     source = PageSource.parse('<hierarchy><node class="TextView" bounds="[11,23][112,74]" /></hierarchy>')
     el = source.find_elements("//TextView")[0]

@@ -793,14 +793,18 @@ class DeviceXMLElement(XMLElement):
         elif direction == "backward":
             direction = Direction.BACKWARD
 
-        els = set(self._parent("//*").all())
+        ppath = self.get_xpath() + "/"  # limit to child nodes
+
+        def child_nodes():
+            # Every dump is parsed into new nodes, so compare what they contain
+            paths = ((el.get_xpath(), el) for el in self._parent("//*").all())
+            return {(path, tuple(el.attrib.items())) for path, el in paths if path.startswith(ppath)}
+
+        els = child_nodes()
         self.swipe(direction, scale=0.6)
 
         # check if there is more element
-        new_elements = set(self._parent("//*").all()) - els
-        ppath = self.get_xpath() + "/"  # limit to child nodes
-        els = [el for el in new_elements if el.get_xpath().startswith(ppath)]
-        return len(els) > 0
+        return len(child_nodes() - els) > 0
 
     def scroll_to(
         self, xpath: str, direction: Direction = Direction.FORWARD, max_swipes: int = 10
