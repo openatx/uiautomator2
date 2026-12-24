@@ -261,6 +261,66 @@ def test_scroll_to_unknown_direction():
         x.scroll_to("n1", direction="bottom")
 
 
+class ScrollingDevice:
+    """A list with one row per 100px, where every swipe moves the rows up"""
+
+    wait_timeout = 0
+
+    def __init__(self, rows, shown=3):
+        self.rows = rows
+        self.shown = shown
+        self.top = 0
+        self.swipes = 0
+
+    def window_size(self):
+        return 1080, 100 * self.shown
+
+    def dump_hierarchy(self):
+        nodes = "".join(
+            '<node class="TextView" text="{}" bounds="[0,{}][1080,{}]" />'.format(row, 100 * i, 100 * i + 100)
+            for i, row in enumerate(self.rows[self.top:self.top + self.shown]))
+        return '<hierarchy><node class="ListView" resource-id="list" bounds="[0,0][1080,{}]">{}</node></hierarchy>'.format(
+            100 * self.shown, nodes)
+
+    def swipe(self, *args, **kwargs):
+        self.swipes += 1
+        self.top = min(self.top + 1, len(self.rows) - self.shown)
+
+    def swipe_ext(self, direction, scale):
+        self.swipe()
+
+
+def test_xpath_scroll_to_checks_the_screen_after_the_last_swipe():
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    assert XPathEntry(d).scroll_to("d", max_swipes=1).text == "d"
+
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    assert XPathEntry(d).scroll_to("e", max_swipes=1) is None
+    assert d.swipes == 1
+
+
+def test_xpath_scroll_to_returns_the_element_where_it_is_now():
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    entry = XPathEntry(d)
+    # Found in the third row, then moved to the second one by the swipe that takes it off the edge
+    el = entry.scroll_to("e")
+    assert el.bounds == entry("e").get().bounds == (0, 100, 1080, 200)
+
+
+def test_xpath_scroll_to_keeps_an_element_that_leaves_the_screen():
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    assert XPathEntry(d).scroll_to("a").text == "a"
+
+
+def test_xpath_element_scroll_to_checks_the_screen_after_the_last_swipe():
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    assert XPathEntry(d)("@list").scroll_to("d", max_swipes=1).text == "d"
+
+    d = ScrollingDevice(["a", "b", "c", "d", "e", "f"])
+    assert XPathEntry(d)("@list").scroll_to("e", max_swipes=1) is None
+    assert d.swipes == 1
+
+
 def test_strict_xpath_endswith_matches_content_desc():
     # "%foo" means ends-with on @text or @content-desc. The @content-desc side
     # sliced from string-length(@text), so a node with empty text and a matching
