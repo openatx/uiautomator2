@@ -104,6 +104,22 @@ def test_xpath_click():
     assert not mock.click.called
 
 
+def test_xpath_click_fallback():
+    fallback = Mock(return_value="fallback result")
+
+    def on_missing(d):
+        return fallback(d)
+
+    assert x("n3").fallback(on_missing).click(timeout=0) == "fallback result"
+    fallback.assert_called_once_with(mock)
+
+    fallback.reset_mock()
+    mock.click.reset_mock()
+    x("n1").fallback(on_missing).click(timeout=0)
+    assert mock.click.call_args[0] == (540, 50)
+    fallback.assert_not_called()
+
+
 def test_xpath_exists():
     assert x("n1").exists
     assert not x("n3").exists
