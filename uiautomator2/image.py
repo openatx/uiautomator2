@@ -154,7 +154,7 @@ def _open_data_url(data, flag=cv2.IMREAD_COLOR):
         raise IOError("data url is invalid, head %s" % data[:20])
 
     pos += len('base64,')
-    raw_data = base64.decodestring(data[pos:])
+    raw_data = base64.b64decode(data[pos:])
     image = np.asarray(bytearray(raw_data), dtype="uint8")
     image = cv2.imdecode(image, flag)
     return image
