@@ -1,7 +1,6 @@
 # coding: utf-8
 #
 
-import inspect
 import logging
 import threading
 import time
@@ -112,7 +111,12 @@ class WatchContext:
         try:
             while not self.__stop.is_set():
                 with self.__lock:
-                    self._run()
+                    try:
+                        self._run()
+                    except Exception as e:
+                        logger.warning("watch_context exception: %s", e, exc_info=True)
+                        # The check did not finish, so wait_stable can't count the screen as stable
+                        self.__trigger_time = time.time()
                 time.sleep(interval)
         finally:
             self.__stopped.set()
@@ -248,21 +252,12 @@ class Watcher():
             if last_selector:
                 logger.info("XPath(hook:%s): %s", h['name'], h['xpaths'])
                 self._triggering = True
-                cb = h['callback']
-                defaults = {
-                    "selector": last_selector,
-                    "d": self._d,
-                    "source": source,
-                }
-                st = inspect.signature(cb)
-                kwargs = {
-                    key: defaults[key]
-                    for key in st.parameters.keys() if key in defaults
-                }
-                ba = st.bind(**kwargs)
-                ba.apply_defaults()
                 try:
-                    cb(*ba.args, **ba.kwargs)
+                    inject_call(h['callback'],
+                                selector=last_selector,
+                                el=last_selector.get_last_match(),
+                                d=self._d,
+                                source=source)
                 except Exception as e:
                     logger.warning("watchers exception: %s", e)
                 finally:
@@ -296,7 +291,7 @@ class XPathWatcher():
 
     def call(self, func: callable):
         """
-        func accept argument, key(d, el)
+        func accept argument, key(d, el, selector, source)
         d=self._d, el=element
         """
         self._parent._watchers.append({
