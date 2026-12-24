@@ -7,6 +7,12 @@
 import uiautomator2 as u2
 
 
+def test_legacy_apk_version_alias():
+    from uiautomator2.version import __apk_version__, __u2_version__
+
+    assert __apk_version__ == __u2_version__
+
+
 def test_import():
     u2.Device
     u2.connect
@@ -26,3 +32,13 @@ def test_import():
     u2.Device.xpath
     u2.Device.clipboard
     u2.Device.orientation
+
+
+def test_import_ext_modules():
+    # ext/info used to import UIAutomatorServer, a name uiautomator2 no longer
+    # exports, so importing the module failed.
+    from uiautomator2.ext.info import Info
+    from uiautomator2.ext.htmlreport import HTMLReport
+
+    assert Info is not None
+    assert HTMLReport is not None

@@ -197,7 +197,7 @@ CHANGES
 2.9.4
 -----
 
-* fix recover logic when atx-agent is not responsing
+* fix recover logic when atx-agent is not responding
 
 2.9.3
 -----
@@ -224,7 +224,7 @@ CHANGES
 2.8.6
 -----
 
-* add init into connect\_usb for compability
+* add init into connect\_usb for compatibility
 
 2.8.5
 -----
@@ -274,7 +274,7 @@ CHANGES
 2.7.2
 -----
 
-* update adbutils which buildin adb.exe for windows
+* update adbutils which has built-in adb.exe for windows
 * rewrite part of init code
 
 2.7.1
@@ -323,7 +323,7 @@ CHANGES
 2.5.7
 -----
 
-* fix click on infinitly display not working bug
+* fix click on infinitely display not working bug
 * add recommended article
 * support generate all docs by sphinx
 * fix docs generate with sphinx, not very well
@@ -650,7 +650,7 @@ CHANGES
 * update readme
 * add missing dep:adbutils
 * update xpath doc, add set\_text to xpath
-* remove uiautomator2/adbutils.py, use thirdparty adbutils
+* remove uiautomator2/adbutils.py, use third-party adbutils
 * add quickstart, fix healthcheck for OnePlus
 * fix screenshot method
 * say goodbye to python2 and welcome python3
@@ -705,7 +705,7 @@ CHANGES
 0.1.10
 ------
 
-* remove cmd:init from fire.Fire, fix forward error when muti device connect to one machine
+* remove cmd:init from fire.Fire, fix forward error when multi device connect to one machine
 * upgrade atx-agent
 * ext\_xpath support
 * remove 3.7
@@ -1000,7 +1000,7 @@ CHANGES
 * open identify activity with am start -n
 * fix deprecated warn error
 * deprecated set\_click\_post\_delay
-* add deault wait\_timeout  set support
+* add default wait\_timeout  set support
 * add retry to prevent screenshot error on some special conditions
 * update screenshot to support opencv
 * update atx agent version
@@ -1086,7 +1086,7 @@ CHANGES
 * update document
 * screenshot return PIL.Image
 * ref |> update function app\_start(..) can input packagename and activity to start app
-* update doc to lastest
+* update doc to latest
 * add selector long\_click, update some doc
 * add example test
 * set default port to 7912

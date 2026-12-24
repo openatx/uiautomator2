@@ -22,8 +22,10 @@ This framework mainly consists of two parts:
 
 Simply put, it exposes Android automation capabilities to Python through HTTP interfaces. This design makes Python-side code writing simpler and more intuitive.
 
+> The Device Side runs with an APK which is also open source, it lives in [`server/`](server/) in this repository (the history is kept in the archived <https://github.com/openatx/android-uiautomator-server-jar>).
+
 # Dependencies
-- Android version 4.4+
+- Android version 5.0+
 - Python 3.8+
 
 # Installation
@@ -38,12 +40,17 @@ uiautomator2 version
 
 Install element inspection tool (optional, but highly recommended):
 
-> For more detailed usage instructions, refer to: https://github.com/codeskyblue/uiautodev QQ:536481989
+> For more detailed usage instructions, refer to: https://github.com/uiautodev/uiautodev QQ:536481989
 
 ```sh
-pip install uiautodev
+# Recommended: launch via npx (requires Node.js), it will automatically open the browser
+npx uiautodev -open
 
-# After starting from the command line, it will automatically open the browser
+# If Node.js is not installed, download the standalone binary for your platform
+# from https://get.uiauto.dev and run it directly.
+
+# Alternative: install the Python version via pip
+pip install uiautodev
 uiautodev
 # or: python -m uiautodev
 ```
@@ -93,6 +100,20 @@ d = u2.connect('Q5S5T19611004599') # alias for u2.connect_usb('123456f')
 print(d.info)
 ```
 
+To connect on a non-default port (default is `9008`):
+
+```python
+d = u2.connect('Q5S5T19611004599', port=9009)
+```
+
+Pass `timeout` (seconds, default `10`) to fail fast when the device is
+unreachable. It bounds the wait for the device and the adb transport setup;
+remote `adb connect` is retried until the timeout expires:
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 Method 2: Serial number can be passed via environment variable `ANDROID_SERIAL`
 
 ```python
@@ -118,6 +139,33 @@ import uiautomator2 as u2
 dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
+
+### u2.apk Location on Device
+
+The device side server `u2.apk` is pushed to `/data/local/tmp/u2.apk` and
+launched with `CLASSPATH=/data/local/tmp/u2.apk`. On some devices that path is
+a directory (left over by another tool or by a failed push), which used to make
+adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
+`Push not complete, expect pushed ...`. A directory found at the apk path is now
+removed before pushing.
+
+If your device scans `/data/local/tmp` (risk-control software), or if that
+directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
+environment variable. The whole path is the apk file itself; its parent
+directory is created on the device when missing:
+
+```sh
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
+```
+
+```python
+import uiautomator2 as u2
+d = u2.connect() # pushes u2.apk to U2_APK_PATH and uses it as CLASSPATH
+```
+
+The value is read when the device connection is created, and the same path is
+used for the push and for the launch command. Note that a directory sitting at
+the apk path is deleted recursively, so keep other files out of it.
 
 ## Operating Elements with XPath
 
@@ -172,6 +220,7 @@ For more usage, refer to [XPath Interface Document](XPATH.md)
 ## Plugins
 
 - webview: https://github.com/YuYoungG/uiautomator2-webview
+- flutter: https://github.com/assassinaj602/u2_flutter - Flutter driver plugin, lets you locate and operate Flutter widgets (e.g., `flutter.find_by_key("submit_btn").tap()`) instead of the empty native view hierarchy. See [proposal #1191](https://github.com/openatx/uiautomator2/issues/1191).
 
 To maintain the project's simplicity and extensibility, future plugins will be integrated as third-party libraries.
 
@@ -272,7 +321,7 @@ Set or get clipboard content.
     d.set_clipboard('hello-world', 'label')
 
     # Get clipboard
-    # Depends on input method (com.github.uiautomator/.AdbKeyboard)
+    # Depends on input method (com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -352,6 +401,19 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     d.long_click(x, y, 0.5) # long click 0.5s (default)
     ```
 
+    By default the press is sent as a click with a duration. On a few devices a
+    second long-click at the same point is ignored; pass `use_swipe=True` to
+    send a zero-length swipe instead, which those devices treat as a new
+    gesture. This is opt-in because some implementations cancel a long-press
+    on any move event, so it can degrade to a short press on those devices.
+    With `use_swipe=True` the press lasts about 1.5x `duration`, so `duration`
+    is a lower bound: Android's long-press threshold is 500 ms and a press
+    landing exactly on it can be treated as a short press on fast devices.
+
+    ```python
+    d.long_click(x, y, use_swipe=True)  # opt-in workaround for #810
+    ```
+
 * Swipe
 
     ```python
@@ -371,7 +433,7 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
 
     # Can also use Direction as a parameter
     from uiautomator2 import Direction
-    
+
     d.swipe_ext(Direction.FORWARD) # Scroll down page, equivalent to d.swipe_ext("up"), but easier to understand
     d.swipe_ext(Direction.BACKWARD) # Scroll up page
     d.swipe_ext(Direction.HORIZ_FORWARD) # Scroll page horizontally right
@@ -447,9 +509,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     ```python
     # take screenshot and save to a file on the computer, requires Android>=4.2.
     d.screenshot("home.jpg")
-    
+
     # get PIL.Image formatted images. Naturally, you need Pillow installed first
-    image = d.screenshot() # default format="pillow"
+    image = d.screenshot() # default format="pillow", JPEG quality=80
     image.save("home.jpg") # or home.png. Currently, only png and jpg are supported
 
     # get OpenCV formatted images. Naturally, you need numpy and cv2 installed first
@@ -457,10 +519,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     image = d.screenshot(format='opencv')
     cv2.imwrite('home.jpg', image)
 
-    # get raw jpeg data
-    imagebin = d.screenshot(format='raw')
-    with open("some.jpg", "wb") as f:
-        f.write(imagebin)
+    # tune the JPEG quality (1-100) to trade file size for fidelity
+    d.screenshot("small.jpg", quality=50)
+
+    # quality=None asks the uiautomator server for a PNG instead of a JPEG, so
+    # pixel colors stay exact. Save as .png, a .jpg save compresses again.
+    image = d.screenshot(quality=None)
+    image.save("lossless.png")
     ```
 
 * Dump UI hierarchy
@@ -473,7 +538,161 @@ Note: click, swipe, drag operations support percentage position values. Example:
     # pretty: format xml (default False)
     # max_depth: limit xml depth, default 50
     xml = d.dump_hierarchy(compressed=False, pretty=True, max_depth=30)
+
+    # root_in_active=True: dump only the active window root
+    xml = d.dump_hierarchy(root_in_active=True)
     ```
+
+* Multiple displays (VirtualDisplay)
+
+    Android 10+ can create virtual displays at runtime. Coordinate gestures
+    accept `display_id` directly, or use `d.display(id)` to make every
+    display-scoped call default to that screen. Relative coordinates (0~1) are
+    resolved against the target display, not the physical screen. Hierarchy,
+    selector, xpath and key events on a secondary display need Android 11
+    (API 30) and a u2.apk with multi-display support.
+
+    ```python
+    # [{'id': 0, 'width': 1080, 'height': 2400},
+    #  {'id': 5, 'width': 720, 'height': 1280}]
+    d.displays()
+
+    d.window_size(display_id=5)          # (720, 1280)
+    d.click(0.5, 0.5, display_id=5)      # center of display 5, (360, 640)
+
+    screen = d.display(5)
+    screen.click(0.5, 0.5)
+    screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    xml = screen.dump_hierarchy()
+    screen(text="Login").click()
+    screen.xpath('//*[@text="Login"]').click()
+    screen.press("back")                 # targeted at display 5's focused app
+    screen.keyevent("back")
+    screen.long_press("back")
+    screen.send_text("hello")            # key events, no IME focus
+    screen.send_keys("hello")            # ASCII key events; non-ASCII ACTION_SET_TEXT
+    screen.send_action()                 # default editor action, no IME switch
+    screen.swipe_ext("up")               # swipe stays on display 5
+    screen.ime_window()                  # None: no IME window on display 5
+    d.ime_window(0)                      # keyboard bounds on the main display
+    screen.get_display_flags()           # raw Display.getFlags() bitmask
+    screen.is_display_focus_isolated()   # TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
+    screen.app_start("com.tencent.mm")   # am start --display 5
+    ```
+
+    u2 can also create the virtual display itself, with configurable flags,
+    IME policy and lifecycle controls:
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay name (dumpsys display)
+        width=1220, height=2712,          # defaults to the main display size
+        dpi=320,                          # 0 = auto-scale from the main display
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False moves apps to the main display
+        system_decorations=False,         # True adds FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None leaves the platform default
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90, Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    All `VIRTUAL_DISPLAY_FLAG_*` constants are exported (`PUBLIC`,
+    `PRESENTATION`, `SECURE`, `OWN_CONTENT_ONLY`, `AUTO_MIRROR`,
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`, `SUPPORTS_TOUCH`,
+    `ROTATES_WITH_CONTENT`, `DESTROY_CONTENT_ON_REMOVAL`,
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`, `TRUSTED`, `OWN_DISPLAY_GROUP`,
+    `ALWAYS_UNLOCKED`, `TOUCH_FEEDBACK_DISABLED`, `OWN_FOCUS`,
+    `DEVICE_DISPLAY_GROUP`, `STEAL_TOP_FOCUS_DISABLED`,
+    `ALLOWS_CONTENT_MODE_SWITCH`). Omitting `flags` uses a focus-isolated
+    default set; `destroy_content`/`system_decorations` OR in their bits.
+    The server attaches an internal surface and keeps it drained so the
+    display is awake; the IME policy is applied with `setDisplayImePolicy`
+    after creation and the display is released again if creation or the
+    policy is refused. Older apks raise `RPCUnknownError`;
+    `set_virtual_display_rotation` returns `False` before Android 16 (API 36).
+
+    On Android 13 (API 33) and newer the server resolves the uid of the app
+    focused on the display and passes it to the platform's targeted injection.
+    An event whose target app is not focused is dropped: `press()`,
+    `keyevent()` and `long_press()` return `False` and never retry through
+    `input -d keyevent`, which follows the global input focus and can reach
+    the main display's IME. A secondary display whose focused uid cannot be
+    resolved also reports the key as not sent; on older systems the server
+    keeps tagging the event with the display id. An older u2.apk without the
+    directed key RPCs raises `RPCUnknownError` with the upgrade hint.
+
+    A virtual display cannot host the system IME: focusing an `EditText` there
+    asks the platform to show the keyboard, and it appears on another display.
+    The display IME policy
+    controls where it goes: `DISPLAY_IME_POLICY_LOCAL` (0) shows the keyboard
+    on the virtual display itself when it supports system decorations,
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY` (1, the platform default for virtual
+    displays) puts it on the physical display, and `DISPLAY_IME_POLICY_HIDE`
+    (2) never shows it. LOCAL is enough when the display can host the IME and
+    leaves the main screen's focus alone; HIDE is the safe choice when the
+    virtual display has no system decorations:
+
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    The call returns `True` only when the platform reports the policy back:
+    the hide policy needs Android 12 (API 31), older systems only have
+    `setShouldShowIme` (local vs fallback, no hide) and some ROMs ignore the
+    setting, so `False` means keep verifying with `ime_window(0)`. Display 0
+    is rejected: its policy belongs to the platform. Text keeps working
+    without a keyboard: `send_keys` types ASCII into a focused field with
+    directed key events and falls back to `ACTION_SET_TEXT` (without clicking
+    the field) for non-ASCII text. When the display's flags are read back and
+    lack focus isolation, `set_display_ime_policy` and
+    `create_virtual_display` emit a `UserWarning` so a hidden keyboard is not
+    mistaken for an isolated display.
+
+    IME policy is not the same as focus isolation. A virtual display keeps its
+    input focus away from the main screen only when it was created with
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED` (all three,
+    Android 14 / API 34+). With `OWN_FOCUS` alone the display becomes the top
+    focused display when an app starts on it, which unbinds the main screen's
+    IME client: the keyboard disappears and tapping the main input field does
+    not bring it back until the main activity is restarted. These flags are
+    decided at creation time: u2 can create displays with them through
+    `create_virtual_display()`, and reads any display's flags back with
+    `get_display_flags()` / `is_display_focus_isolated()`; neither hides the
+    fact that on Android 12/13 focus may still be briefly lost even with the
+    flags.
+    Coordinate gestures on a secondary display already inject display-scoped
+    motion events rather than shell input, and now set
+    `MotionEvent.FLAG_NO_FOCUS_CHANGE` so a tap does not move window focus.
+    A read-back that says HIDE alone does not prove the IME client is
+    isolated: also watch `ime_window(0)` and `is_display_focus_isolated()`.
+
+    `send_keys` on a secondary display sends ASCII to its focused editable
+    node with directed key events (the `send_text` path), so it neither
+    focuses a field nor starts an IME session; non-ASCII text falls back to the
+    first `EditText` on that screen with ACTION_SET_TEXT without clicking it.
+    `screen(className="android.widget.EditText").set_text(...)` also works
+    directly because ACTION_SET_TEXT does not require focus and the server
+    skips the focus click on a secondary display. `send_action()` on a
+    display uses a directed editor key for the field's default action instead
+    of switching the global default IME; explicit action codes cannot be
+    carried by key injection and are rejected on a secondary display.
+    `swipe_ext` / `xpath.scroll_to` stay on the display handle.
+
+    `app_stop(package)` is still package-level: Android only has `--display`
+    for starting an activity, not for force-stopping a package. When a display
+    is given, `app_start` always uses `am start --display` instead of the
+    monkey fallback, which cannot choose a display.
 
 * Open notification or quick settings
 
@@ -498,6 +717,13 @@ Selector is a handy mechanism to identify a specific UI object in the current wi
 ```python
 # Select the object with text 'Clock' and its className is 'android.widget.TextView'
 d(text='Clock', className='android.widget.TextView')
+# Make selector reusable
+from uiautomator2 import Selector
+clock_icon = Selector(text='Clock', className='android.widget.TextView')
+# Use selector as positional argument
+d(clock_icon)
+# Use selector as keyword argument
+d(selector=clock_icon)
 ```
 
 Selector supports the below parameters. Refer to [UiSelector Java doc](http://developer.android.com/tools/help/uiautomator/UiSelector.html) for detailed information.
@@ -543,6 +769,10 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
       className="android.widget.LinearLayout"
     )
   ```
+
+  When `allow_scroll_search=True` reaches the end without finding a match,
+  the returned object's `.exists` is `False` instead of raising
+  `UiObjectNotFoundError`.
 
   - `child_by_description` is to find children whose grandchildren have
       the specified description, other parameters being similar to `child_by_text`.
@@ -634,7 +864,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
     ```python
     if d(text="Settings").exists: # True if exists, else False
         print("Settings button exists")
-    
+
     # alias of above property.
     if d.exists(text="Settings"):
         print("Settings button exists")
@@ -672,6 +902,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
         "focused": false,
         "focusable": true,
         "clickable": true,
+        "editable": false,
         "childCount": 0,
         "longClickable": true,
         "visibleBounds": {
@@ -687,7 +918,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    text_content = d(className="android.widget.EditText").get_text()  # get widget text
+    text_content = d(className="android.widget.EditText").text  # same as get_text()
     d(className="android.widget.EditText").set_text("My text...")  # set the text
     d(className="android.widget.EditText").clear_text()  # clear the text
     ```
@@ -698,7 +929,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
     x, y = d(text="Settings").center()
     # x, y = d(text="Settings").center(offset=(0, 0)) # left-top x, y
     ```
-    
+
 * Take screenshot of widget
 
     ```python
@@ -712,10 +943,10 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
     ```python
     # click on the center of the specific ui object
     d(text="Settings").click()
-    
+
     # wait for element to appear for at most 10 seconds and then click
     d(text="Settings").click(timeout=10)
-    
+
     # click with offset(x_offset_ratio, y_offset_ratio) from top-left of the element
     # click_x = x_offset_ratio * width + x_left_top
     # click_y = y_offset_ratio * height + y_left_top
@@ -725,7 +956,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
 
     # click if exists within 10s, default timeout 0s
     clicked = d(text='Skip').click_exists(timeout=10.0) # returns bool
-    
+
     # click until element is gone, return bool
     is_gone = d(text="Skip").click_gone(maxretry=10, interval=1.0) # maxretry default 10, interval default 1.0s
     ```
@@ -740,7 +971,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
     ```
 
 #### Gesture actions for the specific UI object
-* Drag the UI object towards another point or another UI object 
+* Drag the UI object towards another point or another UI object
 
     ```python
     # notes : drag cannot be used for Android<4.3.
@@ -790,13 +1021,13 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   ```
 
 * Wait until the specific UI appears or disappears
-    
+
     ```python
     # wait until the ui object appears
     appeared = d(text="Settings").wait(timeout=3.0) # return bool
     if appeared:
         print("Settings appeared")
-    
+
     # wait until the ui object is gone
     gone = d(text="Settings").wait_gone(timeout=1.0) # return bool
     if gone:
@@ -812,7 +1043,7 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   - `forward` or `backward` or `toBeginning` or `toEnd`
 
   ```python
-  # fling forward(default) vertically(default) 
+  # fling forward(default) vertically(default)
   d(scrollable=True).fling()
   # fling forward horizontally
   d(scrollable=True).fling.horizontal.forward()
@@ -845,24 +1076,37 @@ Selector supports the below parameters. Refer to [UiSelector Java doc](http://de
   d(scrollable=True).scroll.vertical.to(text="Security")
   ```
 
+  For long lists, pass `http_timeout` to any scroll action. Use a positive
+  number of seconds up to 2147483.647 per request. Omit it or pass `None`
+  to use the default. On timeout, the client attempts to restart the
+  uiautomator server and retries the request once. This can interrupt a
+  gesture or repeat a scroll. The element wait timeout is unchanged.
+
+  ```python
+  d(scrollable=True).scroll.to(text="Security", http_timeout=600)
+  ```
+
 ### Input Method (IME)
 
-> IME APK: https://github.com/openatx/android-uiautomator-server/releases (Install this for reliable text input)
+> The IME (`com.github.uiautomator2/.AdbKeyboard`) is bundled in `u2.apk`. `uiautomator2 init` or `d.set_input_ime()` installs it automatically, no separate IME APK is needed.
 
 ```python
 d.send_keys("Hello123abcEFG") # Send text
 d.send_keys("Hello123abcEFG", clear=True) # Clear existing text then send
 
+d.send_text("Hello123abcEFG") # Type with key events: no IME focus (ASCII only)
+
 d.clear_text() # Clear all content in the input field
 
 # Automatically performs Enter, Search, etc., based on input field requirements. Added in version 3.1
-d.send_action() 
+d.send_action()
 # Can also specify the IME action, e.g., d.send_action("search"). Supports go, search, send, next, done, previous.
+# Explicit codes are process-wide AdbKeyboard actions; a display handle only supports send_action() / 0.
 
 d.hide_keyboard() # Hide the soft keyboard
 ```
 
-When `send_keys` is used, it prioritizes using the clipboard for input. If the clipboard interface is unavailable, it will attempt to install and use an auxiliary IME.
+When `send_keys` is used, it prioritizes using the clipboard for input: it reads the current clipboard first, pastes the text, then restores the previous text (best effort; only text clips are restored, and a non-text clip is replaced by an empty one). If the clipboard interface is unavailable, it installs the IME bundled in `u2.apk` and uses it.
 
 ```python
 print(d.current_ime()) # Get current IME ID (package/class)
@@ -891,7 +1135,7 @@ with d.watch_context() as ctx:
     ctx.when("同意").click()
     ctx.when("确定").click()
     # The above three lines execute immediately without waiting.
-    
+
     ctx.wait_stable() # Start pop-up monitoring and wait for the interface to stabilize (stable if no pop-ups in two check cycles)
 
     # Use the call function to trigger a callback
@@ -972,10 +1216,10 @@ UiAutomator timeout settings (hidden methods):
 >>> d.jsonrpc.setConfigurator({"waitForIdleTimeout": 100, "waitForSelectorTimeout": 0})
 # Check current configurator settings
 >>> print(d.jsonrpc.getConfigurator())
-# {'actionAcknowledgmentTimeout': 3000, 
-#  'keyInjectionDelay': 0, 
-#  'scrollAcknowledgmentTimeout': 200, 
-#  'waitForIdleTimeout': 100, 
+# {'actionAcknowledgmentTimeout': 3000,
+#  'keyInjectionDelay': 0,
+#  'scrollAcknowledgmentTimeout': 200,
+#  'waitForIdleTimeout': 100,
 #  'waitForSelectorTimeout': 0}
 ```
 
@@ -1110,7 +1354,7 @@ pid = d.app_wait("com.example.android", timeout=10.0)
         d.pull("/sdcard/some-file-not-exists.txt", "tmp.txt")
     except FileNotFoundError:
         print("File not found on device")
-    
+
     # Pull file content as bytes
     # content_bytes = d.pull("/sdcard/tmp.txt") # This is not a standard feature, use sync.read_bytes for this
     # For reading content directly, use the sync object:
@@ -1224,6 +1468,8 @@ set_log_level(logging.DEBUG) # or logging.INFO
 
 To specify a device, pass `--serial`, e.g., `python -m uiautomator2 --serial bff1234 <SubCommand>`. SubCommand can be `screenshot`, `current`, etc.
 
+To use a non-default uiautomator2 server port, pass `-p`/`--port` after the subcommand, e.g., `uiautomator2 screenshot -p 9009 screenshot.jpg`. The default port is `9008`.
+
 > 1.0.3 Added: `python -m uiautomator2` is equivalent to `uiautomator2`
 
 - `screenshot`: Take a screenshot
@@ -1246,10 +1492,10 @@ To specify a device, pass `--serial`, e.g., `python -m uiautomator2 --serial bff
     # {
     #     "package": "com.android.settings",
     #     "activity": ".Settings",
-    #     "pid": 12345 
+    #     "pid": 12345
     # }
     ```
-    
+
 - `uninstall`: Uninstall app
 
     ```bash
@@ -1291,6 +1537,40 @@ To specify a device, pass `--serial`, e.g., `python -m uiautomator2 --serial bff
     uiautomator2 version
     ```
 
+
+# Agent CLI
+`u2cli` is a lightweight command-line wrapper around common device operations, useful for agent-driven workflows that need to inspect and control a device without writing Python code.
+
+## Skill
+
+This repository also ships a skill for Android device automation. After installing `uiautomator2`, you can add the bundled `uiautomator2` skill with either `npx` or `gh`:
+
+```sh
+npx skills add https://github.com/openatx/uiautomator2 --skill uiautomator2
+
+# or
+gh skill install https://github.com/openatx/uiautomator2 skills/uiautomator2
+```
+
+The installed skill uses `u2cli` under the hood, so make sure `pip install uiautomator2` is already available in your environment.
+
+```sh
+u2cli device-info
+u2cli screenshot screen.png
+u2cli dump-hierarchy
+u2cli click --text Settings
+```
+
+The CLI talks to a local `u2cli` server. Normal commands start the server automatically when needed, and you can also manage it manually:
+
+```sh
+u2cli start-server
+u2cli server-status
+u2cli kill-server
+```
+
+The server keeps a device registry and reuses existing device connections by serial and port. This is especially useful for repeated CLI calls, because the device is connected once and then handled through the server instead of reconnecting on every command.
+
 ## Differences between Google UiAutomator 2.0 and 1.x
 Reference: https://www.cnblogs.com/insist8089/p/6898181.html (Chinese)
 
@@ -1323,6 +1603,7 @@ Reference: https://www.cnblogs.com/insist8089/p/6898181.html (Chinese)
 - <https://github.com/zhangzhao4444/Maxim>: A monkey test tool based on UiAutomator.
 - <http://www.sikulix.com/>: A well-established image-based automation framework.
 - <http://airtest.netease.com/>: The predecessor of this project, later taken over and optimized by NetEase Guangzhou team. Features a good IDE. (archived)
+- <https://benchfleet.com>: A desktop app for running many real Android phones from one computer; it uses uiautomator2 to read and act on each phone's screen for workflows, tests and AI agents (commercial, free for 3 phones).
 
 (Order matters, additions welcome)
 

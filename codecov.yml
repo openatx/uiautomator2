@@ -1,0 +1,8 @@
+# Two CI jobs upload coverage for the same commit (Ubuntu 3.8 and Windows
+# 3.11). Codecov sends the project status as soon as the first report is
+# processed, so it can compare a partial report with the complete base report
+# and fail a pull request that does not change coverage at all (#1224). Waiting
+# for both uploads keeps the status consistent with the merged report.
+codecov:
+  notify:
+    after_n_builds: 2

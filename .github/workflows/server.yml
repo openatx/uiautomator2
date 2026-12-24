@@ -1,0 +1,97 @@
+name: Server APK
+
+# Only the device side sources under server/ change trigger an Android build;
+# a normal Python pull request stays on the fast uv path in main.yml.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'server/**'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'server/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: lint / test / assembleDebug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+        # The version bump check diffs against the base commit.
+        fetch-depth: 0
+
+    - name: Check server/VERSION was bumped
+      if: github.event_name != 'workflow_dispatch'
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        set -euo pipefail
+        if git diff --quiet "$BASE_SHA" HEAD -- server/ ':!server/VERSION'; then
+          echo "server/ code unchanged, no version bump needed"
+          exit 0
+        fi
+        version=$(cat server/VERSION)
+        previous=$(git show "$BASE_SHA:server/VERSION" 2>/dev/null || true)
+        if [ -z "$previous" ]; then
+          echo "no previous server/VERSION in $BASE_SHA, skipping check"
+          exit 0
+        fi
+        if [ "$previous" = "$version" ]; then
+          echo "::error::server/ changed but server/VERSION is still $version; bump server/VERSION and uiautomator2/version.py"
+          exit 1
+        fi
+        if ! printf '%s\n%s\n' "$previous" "$version" | sort -C -V; then
+          echo "::error::server/VERSION must increase when server/ changes; it went from $previous to $version (release.yml would overwrite the existing u2-$version release)"
+          exit 1
+        fi
+        if ! grep -q "^__u2_version__ = '$version'$" uiautomator2/version.py; then
+          echo "::error::server/VERSION is $version but uiautomator2/version.py does not set __u2_version__ to '$version'"
+          exit 1
+        fi
+        echo "server/VERSION bumped $previous -> $version"
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4.9.1
+      with:
+        distribution: zulu
+        java-version: '17'
+        cache: gradle
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x server/gradlew
+
+    - name: Show server version
+      run: echo "server/VERSION is $(cat server/VERSION)"
+
+    - name: Lint
+      working-directory: server
+      run: ./gradlew lint
+
+    - name: Unit tests
+      working-directory: server
+      run: ./gradlew test
+
+    - name: Assemble u2.apk
+      working-directory: server
+      run: ./gradlew assembleDebug
+
+    - name: Upload u2.apk
+      uses: actions/upload-artifact@v4.6.2
+      with:
+        name: u2.apk
+        path: server/app/build/outputs/apk/debug/app-debug.apk
+        if-no-files-found: error

@@ -16,6 +16,8 @@
 
 简单来说就是把Android自动化的能力通过HTTP接口的方式暴露给Python使用。这种设计使得Python端的代码编写更加简单直观。
 
+> 手机端的 APK 同样开源，源码已经并入本仓库的 [`server/`](server/) 目录（历史提交仍保留在已归档的 <https://github.com/openatx/android-uiautomator-server-jar>）。
+
 > 还在用2.x.x版本的用户，可以先看一下[2to3](docs/2to3.md) 再决定是否要升级3.x.x （强烈建议升级）
 
 ## 交流群
@@ -24,7 +26,7 @@
 - Discord: <https://discord.gg/PbJhnZJKDd>
 
 # 依赖
-- Android版本 4.4+
+- Android版本 5.0+
 - Python 3.8+
 
 # 安装
@@ -39,13 +41,17 @@ uiautomator2 version
 
 安装元素查看工具（可选，但是强烈推荐）
 
-> 更详细的使用说明参考: https://github.com/codeskyblue/uiautodev QQ:536481989
+> 更详细的使用说明参考: https://github.com/uiautodev/uiautodev QQ:536481989
 
 
 ```sh
-pip install uiautodev
+# 推荐: 通过 npx 启动（需要安装 Node.js），会自动打开浏览器
+npx uiautodev -open
 
-# 命令行启动后会自动打开浏览器
+# 如果没有安装 Node.js，可直接从 https://get.uiauto.dev 下载对应平台的二进制文件运行
+
+# 备选: 通过 pip 安装 Python 版本
+pip install uiautodev
 uiautodev
 # or: python -m uiautodev
 ```
@@ -95,6 +101,14 @@ d = u2.connect('Q5S5T19611004599') # alias for u2.connect_usb('123456f')
 print(d.info)
 ```
 
+可以通过 `timeout`（秒，默认 `10`）指定连接超时，避免设备网络异常时一直等待。
+该超时同时限制等待设备和连接阶段的 adb 操作时间；远程设备的 `adb connect`
+会在超时时间内重试：
+
+```python
+d = u2.connect('10.0.0.1:5555', timeout=30)
+```
+
 方法2: 序列号可以通过环境变量传递 `ANDROID_SERIAL`
 
 
@@ -122,6 +136,30 @@ dev = adbutils.device(transport_id=6)
 d = u2.connect(dev)
 ```
 
+### u2.apk 在设备上的位置
+
+设备端 server `u2.apk` 默认推送到 `/data/local/tmp/u2.apk`，启动命令使用
+`CLASSPATH=/data/local/tmp/u2.apk`。部分设备上这个路径是一个目录（其他工具
+或之前推送失败留下的），此时 adb push 会把文件写到
+`/data/local/tmp/u2.apk/u2.apk`，并报 `Push not complete, expect pushed ...`。
+现在推送前如果发现该路径是目录，会先删除它。
+
+如果设备上的风控软件会扫描 `/data/local/tmp`，或者该目录不可写，可以通过
+环境变量 `U2_APK_PATH` 指定新的 apk 位置。整个值就是 apk 文件本身，父目录
+不存在时会自动创建：
+
+```sh
+export U2_APK_PATH=/data/local/tmp/u2dir/u2.apk
+```
+
+```python
+import uiautomator2 as u2
+d = u2.connect() # u2.apk 会推送到 U2_APK_PATH，并用它作为 CLASSPATH
+```
+
+该值在创建设备连接时读取，推送和启动使用同一个路径。注意：若 apk 路径上
+存在目录，会被递归删除，请不要在该目录里存放其他文件。
+
 ## 通过XPath操作元素
 
 什么是XPath：
@@ -131,7 +169,7 @@ XPath 是一种在 XML 或 HTML 文档中定位内容的查询语言。它使用
 基本语法：
 - `/` - 从根节点开始选择
 - `//` - 从当前节点开始选择任意位置
-- `.` - 选择当前节点 
+- `.` - 选择当前节点
 - `..` - 选择当前节点的父节点
 - `@` - 选择属性
 - `[]` - 谓语表达式，用于过滤条件
@@ -159,10 +197,10 @@ el = sl.wait(timeout=15) # 等待15s, 没有找到会返回None
 
 # 等待元素消失
 sl.wait_gone()
-sl.wait_gone(timeout=15) 
+sl.wait_gone(timeout=15)
 
 # 跟wait用法类似，区别是如果没找到直接抛出 XPathElementNotFoundError 异常
-el = sl.get() 
+el = sl.get()
 el = sl.get(timeout=15)
 
 sl.get_text() # 获取组件名
@@ -175,6 +213,7 @@ sl.set_text("hello world") # 输入框输入 hello world
 ## 插件
 
 - webview: https://github.com/YuYoungG/uiautomator2-webview
+- flutter: https://github.com/assassinaj602/u2_flutter - Flutter 驱动插件，可定位并操作 Flutter 组件（如 `flutter.find_by_key("submit_btn").tap()`），解决原生视图层无法识别 Flutter 组件的问题。参见 [proposal #1191](https://github.com/openatx/uiautomator2/issues/1191)。
 
 为了保持项目的简洁与可扩展性，后续插件将以第三方库的形式接入。
 
@@ -188,11 +227,11 @@ d.implicitly_wait(10.0) # 也可以通过d.settings['wait_timeout'] = 10.0 修�
 print("wait timeout", d.implicitly_wait()) # get default implicit wait
 
 # 如果Settings 10s没有出现就抛出异常 UiObjectNotFoundError
-d(text="Settings").click() 
+d(text="Settings").click()
 ```
 
 等待时长影响如下函数 `click`, `long_click`, `drag_to`, `get_text`, `set_text`, `clear_text`
- 
+
 
 ### 获取设备信息
 
@@ -276,7 +315,7 @@ print(d.wlan_ip)
     d.set_clipboard('hello-world', 'label')
 
     # 获取剪贴板
-    # 依赖输入法(com.github.uiautomator/.AdbKeyboard)
+    # 依赖输入法(com.github.uiautomator2/.AdbKeyboard)
     d.set_input_ime()
     print(d.clipboard)
     ```
@@ -356,6 +395,16 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     d.long_click(x, y, 0.5) # long click 0.5s (default)
     ```
 
+    默认以带时长的 click 注入长按。少数机型会忽略同一位置的第二次长按，传入
+    `use_swipe=True` 可改用零距离 swipe，这些机型会把它当作一次新手势。该选项
+    默认关闭，因为部分实现收到移动事件就会取消长按，在这些实现上可能退化为短按。
+    `use_swipe=True` 时按压时长约为 `duration` 的 1.5 倍，即 `duration` 是下限：
+    Android 长按阈值是 500ms，刚好压在阈值上的按压在较快的机型上可能被当成短按。
+
+    ```python
+    d.long_click(x, y, use_swipe=True)  # #810 的可选规避方案
+    ```
+
 * Swipe
 
     ```python
@@ -375,7 +424,7 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
 
     # 还可以使用Direction作为参数
     from uiautomator2 import Direction
-    
+
     d.swipe_ext(Direction.FORWARD) # 页面下翻, 等价于 d.swipe_ext("up"), 只是更好理解
     d.swipe_ext(Direction.BACKWARD) # 页面上翻
     d.swipe_ext(Direction.HORIZ_FORWARD) # 页面水平右翻
@@ -392,7 +441,7 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
 
     ```python
     # swipe from point(x0, y0) to point(x1, y1) then to point(x2, y2)
-    # time will speed 0.2s bwtween two points
+    # time will speed 0.2s between two points
     d.swipe_points([(x0, y0), (x1, y1), (x2, y2)], 0.2))
     ```
 
@@ -451,9 +500,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     ```python
     # take screenshot and save to a file on the computer, require Android>=4.2.
     d.screenshot("home.jpg")
-    
+
     # get PIL.Image formatted images. Naturally, you need pillow installed first
-    image = d.screenshot() # default format="pillow"
+    image = d.screenshot() # default format="pillow", JPEG quality=80
     image.save("home.jpg") # or home.png. Currently, only png and jpg are supported
 
     # get opencv formatted images. Naturally, you need numpy and cv2 installed first
@@ -461,9 +510,13 @@ Note: click, swipe, drag operations support percentage position values. Example:
     image = d.screenshot(format='opencv')
     cv2.imwrite('home.jpg', image)
 
-    # get raw jpeg data
-    imagebin = d.screenshot(format='raw')
-    open("some.jpg", "wb").write(imagebin)
+    # tune the JPEG quality (1-100) to trade file size for fidelity
+    d.screenshot("small.jpg", quality=50)
+
+    # quality=None asks the uiautomator server for a PNG instead of a JPEG, so
+    # pixel colors stay exact. Save as .png, a .jpg save compresses again.
+    image = d.screenshot(quality=None)
+    image.save("lossless.png")
     ```
 
 * Dump UI hierarchy
@@ -476,7 +529,140 @@ Note: click, swipe, drag operations support percentage position values. Example:
     # pretty: format xml
     # max_depth: limit xml depth, default 50
     xml = d.dump_hierarchy(compressed=False, pretty=False, max_depth=50)
+
+    # root_in_active=True: only dump the active window root
+    xml = d.dump_hierarchy(root_in_active=True)
     ```
+
+* 多屏 / 虚拟屏（VirtualDisplay）
+
+    Android 10+ 可以在运行时创建虚拟屏。坐标手势可以直接传 `display_id`，
+    也可以用 `d.display(id)` 得到一个默认指向该屏幕的句柄：相对坐标（0~1）
+    会按目标屏幕尺寸换算，而不是物理屏。副屏的 hierarchy、selector、xpath
+    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。
+
+    ```python
+    # [{'id': 0, 'width': 1080, 'height': 2400},
+    #  {'id': 5, 'width': 720, 'height': 1280}]
+    d.displays()
+
+    d.window_size(display_id=5)          # (720, 1280)
+    d.click(0.5, 0.5, display_id=5)      # 屏幕 5 的中心，(360, 640)
+
+    screen = d.display(5)
+    screen.click(0.5, 0.5)
+    screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    xml = screen.dump_hierarchy()
+    screen(text="登录").click()
+    screen.xpath('//*[@text="登录"]').click()
+    screen.press("back")                 # 定向投给屏幕 5 的前台 App
+    screen.keyevent("back")
+    screen.long_press("back")
+    screen.send_text("hello")            # 按键注入，不聚焦、不弹输入法
+    screen.send_keys("hello")            # ASCII 按键注入；非 ASCII 用 ACTION_SET_TEXT
+    screen.send_action()                 # 默认输入法动作，不切换全局输入法
+    screen.swipe_ext("up")               # 滑动留在屏幕 5
+    screen.ime_window()                  # None：屏幕 5 没有输入法窗口
+    d.ime_window(0)                      # 主屏键盘矩形
+    screen.get_display_flags()           # 原始 Display.getFlags() 位掩码
+    screen.is_display_focus_isolated()   # 是否具备 TRUSTED|OWN_FOCUS|STEAL_TOP_FOCUS_DISABLED
+    screen.app_start("com.tencent.mm")   # am start --display 5
+    ```
+
+    u2 也可以自己创建虚拟屏，并配置 flags、IME 策略和生命周期：
+
+    ```python
+    display_id = d.create_virtual_display(
+        name="u2",                        # VirtualDisplay 名称（dumpsys display）
+        width=1220, height=2712,          # 默认使用主屏尺寸
+        dpi=320,                          # 0 = 按主屏自动缩放
+        flags=(u2.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+               | u2.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_TRUSTED
+               | u2.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+               | u2.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+               | u2.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+               | u2.VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+               | u2.VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP),
+        destroy_content=True,             # False 时 App 挪到主屏而不是销毁
+        system_decorations=False,         # True 加上 FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+        ime_policy=u2.DISPLAY_IME_POLICY_LOCAL,  # None 保持平台默认策略
+    )
+    d.resize_virtual_display(display_id, 1220, 2712, 320)
+    d.set_virtual_display_rotation(display_id, 1)  # Surface.ROTATION_90，Android 16+
+    d.release_virtual_display(display_id)
+    ```
+
+    `VIRTUAL_DISPLAY_FLAG_*` 常量全部导出（`PUBLIC`、`PRESENTATION`、
+    `SECURE`、`OWN_CONTENT_ONLY`、`AUTO_MIRROR`、
+    `CAN_SHOW_WITH_INSECURE_KEYGUARD`、`SUPPORTS_TOUCH`、
+    `ROTATES_WITH_CONTENT`、`DESTROY_CONTENT_ON_REMOVAL`、
+    `SHOULD_SHOW_SYSTEM_DECORATIONS`、`TRUSTED`、`OWN_DISPLAY_GROUP`、
+    `ALWAYS_UNLOCKED`、`TOUCH_FEEDBACK_DISABLED`、`OWN_FOCUS`、
+    `DEVICE_DISPLAY_GROUP`、`STEAL_TOP_FOCUS_DISABLED`、
+    `ALLOWS_CONTENT_MODE_SWITCH`）。不传 `flags` 时使用默认的焦点隔离组合；
+    `destroy_content` / `system_decorations` 为 true 时把对应位或进去。
+    server 会挂一块内部 surface 并持续消费，保证虚拟屏处于亮屏状态；IME
+    策略在创建后通过 `setDisplayImePolicy` 应用，创建或策略被拒绝时会释放
+    该虚拟屏。旧 u2.apk 会抛 `RPCUnknownError`；
+    `set_virtual_display_rotation` 在 Android 16（API 36）之前返回 `False`。
+
+    Android 13（API 33）及以上，server 会解析该屏前台 App 的 uid 并调用平台的
+    定向注入：目标 App 不在焦点时事件会被丢弃，`press()`、`keyevent()` 和
+    `long_press()` 返回 `False`，绝不会回退到 `input -d keyevent`——该命令
+    按全局输入焦点路由，可能打到主屏输入法。副屏拿不到 focused uid 时同样
+    返回未发送；系统更低时 server 仍只给事件打 displayId 标签。旧 u2.apk
+    没有定向按键 RPC 时会抛带升级提示的 `RPCUnknownError`。
+
+    虚拟屏承载不了系统输入法：让其中的 `EditText` 获得焦点会请求显示键盘，
+    而键盘会出现在某块屏幕上。显示器的 IME 策略决定它去哪：
+    `DISPLAY_IME_POLICY_LOCAL`（0）在支持系统
+    装饰的虚拟屏上把键盘显示在虚拟屏本地，主屏焦点不受影响；
+    `DISPLAY_IME_POLICY_FALLBACK_DISPLAY`（1，虚拟屏的平台默认值）把键盘
+    放到物理屏；`DISPLAY_IME_POLICY_HIDE`（2）则完全不显示键盘。虚拟屏能承载
+    输入法时用 LOCAL 即可；没有系统装饰的虚拟屏用 HIDE 最稳妥：
+
+    ```python
+    d.set_display_ime_policy(5, u2.DISPLAY_IME_POLICY_HIDE)
+    d.get_display_ime_policy(5)          # 2 == DISPLAY_IME_POLICY_HIDE
+    screen.set_display_ime_policy(u2.DISPLAY_IME_POLICY_HIDE)
+    ```
+
+    返回 `True` 表示平台回读到了设置的策略：hide 需要 Android 12（API 31），
+    更低版本只有 `setShouldShowIme`（local/fallback，没有 hide），个别 ROM
+    会忽略设置，所以 `False` 时请继续用 `ime_window(0)` 验证键盘状态。
+    主屏（display 0）不允许设置：它的策略由平台决定。设置 hide 后文字输入
+    不受影响：`send_keys` 对 focused 输入框里的 ASCII 走定向按键注入，非
+    ASCII 才回退到不点击输入框的 `ACTION_SET_TEXT`，都不会请求键盘。如果
+    回读到的 display flags 缺少焦点隔离，`set_display_ime_policy` 和
+    `create_virtual_display` 会发出 `UserWarning`，避免把“键盘已隐藏”
+    误当成“焦点已隔离”。
+
+    IME policy ≠ 焦点隔离。虚拟屏只有同时带
+    `FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED`（三者缺一
+    不可，Android 14 / API 34+）才不会抢走主屏输入焦点。只有 `OWN_FOCUS` 时，
+    在副屏启动 App 会让它成为顶层焦点屏，把主屏的 IME client 解绑：键盘消失，
+    点主屏输入框也拉不回来，必须重启主屏 Activity。这些 flag 只能在建屏时
+    指定：u2 可以用 `create_virtual_display()` 带着它们建屏，也可以用
+    `get_display_flags()` / `is_display_focus_isolated()` 回读任意屏幕的标志；
+    同时注意 Android 12/13 即使 flag 齐全，焦点仍可能短暂丢失。
+    副屏的坐标手势本来就注入带 displayId 的 MotionEvent（不是 shell input），
+    现在还带上 `MotionEvent.FLAG_NO_FOCUS_CHANGE`，点击不会触发窗口/焦点切换。
+    回读到 HIDE 并不代表 IME client 已隔离：请继续观察 `ime_window(0)` 和
+    `is_display_focus_isolated()`。
+
+    副屏 `send_keys` 对 focused 可编辑节点里的 ASCII 走定向按键注入（与
+    `send_text` 同路径），不聚焦、不启动 IME 会话；非 ASCII 才回退到该屏
+    第一个 `EditText` 的 ACTION_SET_TEXT，且不点击输入框。
+    `screen(className="android.widget.EditText").set_text(...)` 也可以直接使用，
+    因为 ACTION_SET_TEXT 不要求焦点，server 在副屏上会跳过聚焦点击。
+    `send_action()` 在副屏走定向输入法按键，执行输入框默认动作，不切换全局
+    默认输入法；按键注入无法携带具体 action code，显式动作码在副屏会被拒绝。
+    `swipe_ext` 和 `xpath.scroll_to` 也都会留在该屏幕。
+
+    `app_stop(package)` 仍然是包级别的：Android 只给启动 Activity 提供了
+    `--display`，强制停止没有屏幕参数。指定 display 时，`app_start` 不会走
+    无法选择屏幕的 monkey 回退，而是使用 `am start --display`。
 
 * Open notification or quick settings
 
@@ -492,6 +678,13 @@ Selector is a handy mechanism to identify a specific UI object in the current wi
 ```python
 # Select the object with text 'Clock' and its className is 'android.widget.TextView'
 d(text='Clock', className='android.widget.TextView')
+# Make selector reusable
+from uiautomator2 import Selector
+clock_icon = Selector(text='Clock', className='android.widget.TextView')
+# Use selector as positional argument
+d(clock_icon)
+# Use selector as keyword argument
+d(selector=clock_icon)
 ```
 
 Selector supports below parameters. Refer to [UiSelector Java doc](http://developer.android.com/tools/help/uiautomator/UiSelector.html) for detailed information.
@@ -537,6 +730,10 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
       className="android.widget.LinearLayout"
     )
   ```
+
+  When `allow_scroll_search=True` reaches the end without finding a match,
+  the returned object's `.exists` is `False` instead of raising
+  `UiObjectNotFoundError`.
 
   - `child_by_description` is to find children whose grandchildren have
       the specified description, other parameters being similar to `child_by_text`.
@@ -657,6 +854,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
     u'focused': False,
     u'focusable': True,
     u'clickable': True,
+    u'editable': False,
     u'chileCount': 0,
     u'longClickable': True,
     u'visibleBounds': {u'top': 385,
@@ -670,7 +868,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 * Get/Set/Clear text of an editable field (e.g., EditText widgets)
 
     ```python
-    d(text="Settings").get_text()  # get widget text
+    d(text="Settings").text  # 获取控件文本，等同于 get_text()
     d(text="Settings").set_text("My text...")  # set the text
     d(text="Settings").clear_text()  # clear the text
     ```
@@ -681,7 +879,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
     x, y = d(text="Settings").center()
     # x, y = d(text="Settings").center(offset=(0, 0)) # left-top x, y
     ```
-    
+
 * Take screenshot of widget
 
     ```python
@@ -695,10 +893,10 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
     ```python
     # click on the center of the specific ui object
     d(text="Settings").click()
-    
+
     # wait element to appear for at most 10 seconds and then click
     d(text="Settings").click(timeout=10)
-    
+
     # click with offset(x_offset, y_offset)
     # click_x = x_offset * width + x_left_top
     # click_y = y_offset * height + y_left_top
@@ -708,7 +906,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
 
     # click when exists in 10s, default timeout 0s
     clicked = d(text='Skip').click_exists(timeout=10.0)
-    
+
     # click until element gone, return bool
     is_gone = d(text="Skip").click_gone(maxretry=10, interval=1.0) # maxretry default 10, interval default 1.0
     ```
@@ -721,7 +919,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
     ```
 
 #### Gesture actions for the specific UI object
-* Drag the UI object towards another point or another UI object 
+* Drag the UI object towards another point or another UI object
 
     ```python
     # notes : drag can not be used for Android<4.3.
@@ -768,7 +966,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
   ```
 
 * Wait until the specific UI appears or disappears
-    
+
     ```python
     # wait until the ui object appears
     d(text="Settings").wait(timeout=3.0) # return bool
@@ -785,7 +983,7 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
   - `forward` or `backward` or `toBeginning` or `toEnd`
 
   ```python
-  # fling forward(default) vertically(default) 
+  # fling forward(default) vertically(default)
   d(scrollable=True).fling()
   # fling forward horizontally
   d(scrollable=True).fling.horiz.forward()
@@ -818,23 +1016,35 @@ Selector supports below parameters. Refer to [UiSelector Java doc](http://develo
   d(scrollable=True).scroll.to(text="Security")
   ```
 
+  滚动长列表时，可以给任意 `scroll` 操作传入 `http_timeout`，指定每次 HTTP
+  请求的超时时间（单位为秒，须大于零且不超过 2147483.647）。省略或传入 `None` 时使用默认值。
+  请求超时后，客户端会尝试重启 uiautomator 服务，并重试一次请求。
+  这可能中断当前手势或重复滚动。元素等待时间保持不变。
+
+  ```python
+  d(scrollable=True).scroll.to(text="Security", http_timeout=600)
+  ```
+
 ### 输入法
 
-> 输入法APK: https://github.com/openatx/android-uiautomator-server/releases
+> 输入法（`com.github.uiautomator2/.AdbKeyboard`）已内置在 `u2.apk` 中，`uiautomator2 init` 或 `d.set_input_ime()` 会自动安装，无需另外安装输入法 APK。
 
 ```python
 d.send_keys("你好123abcEFG")
 d.send_keys("你好123abcEFG", clear=True)
 
+d.send_text("Hello123abcEFG") # 按键注入文字，不聚焦、不弹输入法（仅 ASCII）
+
 d.clear_text() # 清除输入框所有内容
 
 d.send_action() # 根据输入框的需求，自动执行回车、搜索等指令, Added in version 3.1
 # 也可以指定发送的输入法action, eg: d.send_action("search") 支持 go, search, send, next, done, previous
+# 显式动作码走全局 AdbKeyboard，屏幕句柄只支持 send_action() / 0
 
 d.hide_keyboard() # 隐藏输入法
 ```
 
-输入法send_keys的时候，优先使用剪贴板进行输入。如果剪贴板接口无法使用，会安装辅助输入法进行输入。
+输入法send_keys的时候，优先使用剪贴板进行输入：它会先读取当前剪贴板，粘贴文本后再尽力恢复之前的文本（仅恢复文本类型的剪贴板，非文本内容会被替换为空内容）。如果剪贴板接口无法使用，会安装 `u2.apk` 内置的输入法进行输入。
 
 
 ```python
@@ -858,11 +1068,11 @@ d.clear_toast()
 ```python
 with d.watch_context() as ctx:
     # 当同时出现 （立即下载 或 立即更新）和 取消 按钮的时候，点击取消
-    ctx.when("^立即(下载|更新)").when("取消").click() 
+    ctx.when("^立即(下载|更新)").when("取消").click()
     ctx.when("同意").click()
     ctx.when("确定").click()
     # 上面三行代码是立即执行完的，不会有什么等待
-    
+
     ctx.wait_stable() # 开启弹窗监控，并等待界面稳定（两个弹窗检查周期内没有弹窗代表稳定）
 
     # 使用call函数来触发函数回调
@@ -925,14 +1135,14 @@ d.settings['max_depth'] = 50 # 默认50，限制dump_hierarchy返回的元素层
 对于随着版本升级，设置过期的配置时，会提示Deprecated，但是不会抛异常。
 
 ```bash
->>> d.settings['click_before_delay'] = 1  
+>>> d.settings['click_before_delay'] = 1
 [W 200514 14:55:59 settings:72] d.settings[click_before_delay] deprecated: Use operation_delay instead
 ```
 
 UiAutomator中的超时设置(隐藏方法)
 
 ```python
->> d.jsonrpc.getConfigurator() 
+>> d.jsonrpc.getConfigurator()
 {'actionAcknowledgmentTimeout': 500,
  'keyInjectionDelay': 0,
  'scrollAcknowledgmentTimeout': 200,
@@ -978,7 +1188,7 @@ d.app_start("com.example.hello_world", ".MainActivity")
 
 ```python
 # equivalent to `am force-stop`, thus you could lose data
-d.app_stop("com.example.hello_world") 
+d.app_stop("com.example.hello_world")
 # equivalent to `pm clear`
 d.app_clear('com.example.hello_world')
 ```
@@ -1164,7 +1374,7 @@ logger = logging.getLogger("uiautomator2")
         "pid": 28478
     }
     ```
-    
+
 - uninstall： Uninstall app
 
     ```bash
@@ -1187,6 +1397,40 @@ logger = logging.getLogger("uiautomator2")
     [I 2024-04-25 19:53:36,288 __main__:101 pid:15596] uiautomator2 is OK
     ```
 
+
+# Agent CLI
+`u2cli` 是一个轻量的命令行封装，适合在 agent 工作流里直接查看、控制设备，不需要额外写 Python 代码。
+
+## Skill
+
+这个仓库同时提供了一个用于 Android 设备自动化的 Copilot Skill。安装好 `uiautomator2` 之后，可以通过 `npx` 或 `gh` 安装仓库内置的 `uiautomator2` skill：
+
+```sh
+npx skills add https://github.com/openatx/uiautomator2 --skill uiautomator2
+
+# 或者
+gh skill install https://github.com/openatx/uiautomator2 skills/uiautomator2
+```
+
+这个 skill 底层调用的是 `u2cli`，所以请先确保当前环境里已经执行过 `pip install uiautomator2`。
+
+```sh
+u2cli device-info
+u2cli screenshot screen.png
+u2cli dump-hierarchy
+u2cli click --text Settings
+```
+
+CLI 会通过本地 `u2cli` server 处理请求。普通命令会在需要时自动启动 server，也可以手动管理：
+
+```sh
+u2cli start-server
+u2cli server-status
+u2cli kill-server
+```
+
+server 内部维护设备注册表，并按序列号和端口复用已经建立的设备连接。对于连续执行多条 CLI 命令的场景，这样可以让设备只连接一次，后续都交给 server 处理，避免每条命令重复连接同一台设备。
+
 ## Google UiAutomator 2.0和1.x的区别
 https://www.cnblogs.com/insist8089/p/6898181.html
 
@@ -1194,13 +1438,13 @@ https://www.cnblogs.com/insist8089/p/6898181.html
 - 引入方式：2.0中，com.android.uiautomator.core.* 引入方式被废弃。改为android.support.test.uiautomator
 - 构建系统：Maven 和/或 Ant（1.x）；Gradle（2.0）
 - 产生的测试包的形式：从zip /jar（1.x） 到 apk（2.0）
-- 在本地环境以adb命令运行UIAutomator测试，启动方式的差别：   
+- 在本地环境以adb命令运行UIAutomator测试，启动方式的差别：
   adb shell uiautomator runtest UiTest.jar -c package.name.ClassName（1.x）
-  adb shell am instrument -e class com.example.app.MyTest 
+  adb shell am instrument -e class com.example.app.MyTest
   com.example.app.test/android.support.test.runner.AndroidJUnitRunner（2.0）
 - 能否使用Android服务及接口？ 1.x~不能；2.0~能。
 - og输出？ 使用System.out.print输出流回显至执行端（1.x）； 输出至Logcat（2.0）
-- 执行？测试用例无需继承于任何父类，方法名不限，使用注解 Annotation进行（2.0）;  需要继承UiAutomatorTestCase，测试方法需要以test开头(1.x) 
+- 执行？测试用例无需继承于任何父类，方法名不限，使用注解 Annotation进行（2.0）;  需要继承UiAutomatorTestCase，测试方法需要以test开头(1.x)
 
 
 ## 依赖项目
@@ -1219,6 +1463,7 @@ https://www.cnblogs.com/insist8089/p/6898181.html
 - https://github.com/zhangzhao4444/Maxim 基于Uiautomator的monkey
 - http://www.sikulix.com/ 基于图像识别的自动化测试框架，非常的老牌
 - http://airtest.netease.com/ 本项目的前身，后来被网易广州团队接手并继续优化。实现有一个不错的IDE (archived)
+- https://benchfleet.com BenchFleet：在一台电脑上运行和自动化多台真实安卓手机的桌面应用，使用 uiautomator2 读取并操作每台手机的界面，用于工作流、测试和 AI 代理（商业软件，3 台手机以内免费）
 
 排名有先后，欢迎补充
 

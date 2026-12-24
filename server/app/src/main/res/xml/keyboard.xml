@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Keyboard xmlns:android="http://schemas.android.com/apk/res/android"
+    android:keyWidth="20%p"
+    android:horizontalGap="6dp"
+    android:verticalGap="8dp"
+    android:keyHeight="44dp">
+
+    <Row>
+        <Key
+            android:codes="-7"
+            android:keyIcon="@drawable/ic_random_24dp_light"
+            android:keyWidth="25%p"
+            android:keyEdgeFlags="left" />
+        <Key
+            android:codes="-10"
+            android:keyLabel="Clear Text"
+            android:keyWidth="25%p"
+            android:isRepeatable="true" />
+        <Key
+            android:codes="-8"
+            android:keyLabel="Enter"
+            android:keyWidth="25%p"
+            android:keyEdgeFlags="right" />
+        <Key
+            android:codes="-5"
+            android:keyLabel="Switch IME"
+            android:keyWidth="25%p"
+            android:keyEdgeFlags="right" />
+    </Row>
+
+</Keyboard>

@@ -58,7 +58,7 @@ def main():
     d.xpath('//android.widget.Button').xpath('//*[@text="私人FM"]')
     
     d.xpath('//*[@text="私人FM"]').parent() # 定位到父元素
-    d.xpath('//*[@text="私人FM"]').parent("@android:list") # 定位到符合条件的父元素
+    d.xpath('//*[@text="私人FM"]').parent("@android:list") # 定位到最近的符合条件的祖先元素, 没有则返回 None
 
 	# 包含child的时候，不建议在使用多条件的xpath，因为容易搞混
 	d.xpath('@android:id/list').child('/android.widget.TextView').click()
@@ -131,6 +131,9 @@ d.xpath('@android:id/list').child('/android.widget.TextView').click()
 
 # 复杂一点也支持
 ((d.xpath("NFC") | d.xpath("@android:id/item")) & d.xpath("//android.widget.TextView")).get()
+```
+
+`&` 和 `|` 的匹配结果按文档顺序返回，与 xpath 的并集（`a | b`）一致，因此 `.get()` 返回页面上的第一个匹配元素。
 
 ### `XMLElement`的操作
 
@@ -141,6 +144,7 @@ el = d.xpath("@com.example:id/home_searchedit").get()
 lx, ly, width, height = el.rect # 获取左上角坐标和宽高
 lx, ly, rx, ry = el.bounds # 左上角与右下角的坐标
 x, y = el.center() # get element center position
+x, y = el.center(offset=(0.5, 0.25)) # 从左上角向右 50% 宽度、向下 25% 高度
 x, y = el.offset(0.5, 0.5) # same as center()
 
 # send click
@@ -173,6 +177,7 @@ print(el.info)
  'scrollable': 'false',
  'longClickable': 'false',
  'password': 'false',
+ 'editable': 'false',
  'selected': 'false',
  'visibleToUser': 'true',
  'childCount': 0,

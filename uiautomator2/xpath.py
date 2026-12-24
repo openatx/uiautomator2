@@ -10,7 +10,7 @@ import functools
 import logging
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from lxml import etree
 from PIL import Image
@@ -42,8 +42,13 @@ def safe_xmlstr(s: str) -> str:
 
 
 def string_quote(s: str) -> str:
-    """quick way to quote string"""
-    return "{!r}".format(s)
+    """Quote a string for XPath 1.0, which has no backslash escapes."""
+    if "'" not in s:
+        return "'{}'".format(s)
+    if '"' not in s:
+        return '"{}"'.format(s)
+    parts = ["'{}'".format(part) for part in s.split("'")]
+    return "concat({})".format(", \"'\", ".join(parts))
 
 
 def str2bytes(v: Union[str, bytes]) -> bytes:
@@ -82,7 +87,7 @@ def strict_xpath(xpath: str) -> str:
     if xpath.lstrip("(").startswith("/"):
         pass
     elif xpath.startswith("@"):
-        xpath = "//*[@resource-id={!r}]".format(xpath[1:])
+        xpath = "//*[@resource-id={}]".format(string_quote(xpath[1:]))
     elif xpath.startswith("^"):
         xpath = "//*[re:match(@text, {0}) or re:match(@content-desc, {0}) or re:match(@resource-id, {0})]".format(
             string_quote(xpath)
@@ -93,7 +98,7 @@ def strict_xpath(xpath: str) -> str:
         )
     elif xpath.startswith("%"):  # ends-with
         text = xpath[1:]
-        xpath = "//*[{0} = substring(@text, string-length(@text) - {1} + 1) or {0} = substring(@content-desc, string-length(@text) - {1} + 1)]".format(
+        xpath = "//*[{0} = substring(@text, string-length(@text) - {1} + 1) or {0} = substring(@content-desc, string-length(@content-desc) - {1} + 1)]".format(
             string_quote(text), len(text)
         )
     elif xpath.endswith("%"):  # starts-with
@@ -158,6 +163,15 @@ class PageSource:
         for node in _root.xpath("//node"):
             node.tag = safe_xmlstr(node.attrib.pop("class", "")) or "node"
         return _root
+
+    @functools.cached_property
+    def _node_positions(self) -> Dict[etree._Element, int]:
+        """Document position of every node, used to sort the matches of an OR.
+
+        Cached because one PageSource carries every selector built from the same
+        dump, and walking the whole tree for each of them is waste.
+        """
+        return {node: index for index, node in enumerate(self.root.iter())}
 
     def find_elements(self, xpath: str) -> List["XMLElement"]:
         matches = self.root.xpath(xpath, namespaces={"re": "http://exslt.org/regular-expressions"})
@@ -270,7 +284,7 @@ class XPathEntry(object):
         elif direction == Direction.HORIZ_BACKWARD:
             direction = Direction.RIGHT
         else:
-            raise ValueError("Invalid direction", direction)
+            raise ValueError(f"Invalid direction: {direction!r}")
 
         # FIXME(ssx): 还差一个检测是否到底的功能
         assert max_swipes > 0
@@ -296,6 +310,31 @@ class AbstractSelector(abc.ABC):
     def all(self, source: PageSource) -> List['XMLElement']:
         pass
     
+
+def _unique(elements: Iterable["XMLElement"]) -> List["XMLElement"]:
+    """Drop repeated matches and keep the first one, as the set the matches went through did"""
+    seen = set()
+    unique = []
+    for el in elements:
+        if el not in seen:
+            seen.add(el)
+            unique.append(el)
+    return unique
+
+
+def _document_order_key(source: PageSource) -> Callable[["XMLElement"], int]:
+    position = source._node_positions
+
+    def key(el: "XMLElement") -> int:
+        node = el.elem
+        # an xpath ending in an attribute or text() (e.g. //TextView/@text) gives strings,
+        # and lxml keeps the element such a string was read from as its parent
+        if node not in position and hasattr(node, "getparent"):
+            node = node.getparent()
+        return position.get(node, -1)
+
+    return key
+
 
 class XPathSelector(AbstractSelector):
     def __init__(self, value: Union[str, XPath, AbstractSelector]):
@@ -364,13 +403,16 @@ class XPathSelector(AbstractSelector):
         """find all matched elements"""
         elements = self._base_xpath.all(source)
 
-        # AND OR
+        # AND OR, keeping the matches in document order like an xpath union does,
+        # so get() returns the first match on the page
         if self._next_xpath and self._operator:
             next_els = self._next_xpath.all(source)
             if self._operator == Operator.AND:
-                elements = list(set(elements) & set(next_els))
+                next_set = set(next_els)
+                elements = _unique(el for el in elements if el in next_set)
             elif self._operator == Operator.OR:
-                elements = list(set(elements) | set(next_els))
+                elements = _unique(elements + next_els)
+                elements.sort(key=_document_order_key(source))
             else:
                 raise ValueError("Invalid operator", self._operator)
         return elements
@@ -440,7 +482,8 @@ class DeviceXPathSelector(XPathSelector):
         Get first matched element
 
         Args:
-            timeout (float): max seconds to wait
+            timeout (float): max seconds to wait. None uses the device
+                wait_timeout, 0 checks once without sleeping
 
         Returns:
             XMLElement
@@ -448,7 +491,7 @@ class DeviceXPathSelector(XPathSelector):
         Raises:
             XPathElementNotFoundError
         """
-        if not self.wait(timeout or self._global_timeout):
+        if not self.wait(timeout):
             raise XPathElementNotFoundError(self)
         return self.get_last_match()
 
@@ -474,12 +517,21 @@ class DeviceXPathSelector(XPathSelector):
         self._parent._d.send_keys(text)
 
     def wait(self, timeout=None) -> bool:
-        """ wait until element found """
-        deadline = time.time() + (timeout or self._global_timeout)
+        """
+        Wait until element exists
+
+        Args:
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
+
+        Returns:
+            True if the element exists
+        """
+        deadline = time.time() + (self._global_timeout if timeout is None else timeout)
         while True:
             if self.exists:
                 return True
-            if time.time() > deadline:
+            if time.time() >= deadline:
                 return False
             time.sleep(0.2)
 
@@ -493,18 +545,22 @@ class DeviceXPathSelector(XPathSelector):
 
     def wait_gone(self, timeout=None) -> bool:
         """
+        Wait until element disappears
+
         Args:
-            timeout (float): seconds
+            timeout (float): seconds to wait. None uses the device wait_timeout,
+                0 checks once without sleeping
 
         Returns:
             True if gone else False
         """
-        deadline = time.time() + (timeout or self._global_timeout)
-        while time.time() < deadline:
+        deadline = time.time() + (self._global_timeout if timeout is None else timeout)
+        while True:
             if not self.exists:
                 return True
+            if time.time() >= deadline:
+                return False
             time.sleep(0.2)
-        return False
 
     def click_nowait(self):
         x, y = self.all()[0].center()
@@ -582,12 +638,12 @@ class XMLElement(object):
             path = re.sub(r"\[\d+\]", "", path)  # remove indexes
         return path
 
-    def center(self):
-        """
-        Returns:
-            (x, y)
-        """
-        return self.offset(0.5, 0.5)
+    def center(self, offset: Optional[Tuple[float, float]] = None) -> Tuple[int, int]:
+        """Return the point at the given fractions of width and height, defaulting to the center."""
+        if offset is None:
+            offset = (0.5, 0.5)
+        px, py = offset
+        return self.offset(px, py)
 
     def offset(self, px: float = 0.0, py: float = 0.0):
         """
@@ -605,26 +661,32 @@ class XMLElement(object):
 
     def parent(self, xpath: Optional[str] = None) -> Union["XMLElement", None]:
         """
-        Returns parent element
+        Returns the parent element, or with xpath the nearest ancestor that matches it
+
+        Args:
+            xpath (str): optional xpath; only ancestors are considered, never
+                the element itself
+
+        Returns:
+            XMLElement or None: None when xpath is given and no ancestor matches
         """
         if xpath is None:
             return XMLElement(self.elem.getparent())
 
         root = self.elem.getroottree()
-        e = self.elem
-        els = []
-        while e is not None and e != root:
-            els.append(e)
-            e = e.getparent()
-
         xpath = strict_xpath(xpath)
         matches = root.xpath(
             xpath, namespaces={"re": "http://exslt.org/regular-expressions"}
         )
-        all_paths = [root.getpath(m) for m in matches]
-        for e in reversed(els):
+        all_paths = {root.getpath(m) for m in matches}
+        # Start at the direct parent: the element itself is not an ancestor,
+        # and walking up means the first match is the nearest one.
+        e = self.elem.getparent()
+        while e is not None:
             if root.getpath(e) in all_paths:
                 return XMLElement(e)
+            e = e.getparent()
+        return None
 
     @functools.cached_property
     def bounds(self) -> Tuple[int, int, int, int]:
@@ -661,7 +723,7 @@ class XMLElement(object):
         for k, v in dict(self.attrib).items():
             if k in ("bounds", "class", "package", "content-desc"):
                 continue
-            if k in ("checkable", "checked", "clickable", "enabled", "focusable", "focused", "scrollable",
+            if k in ("checkable", "checked", "clickable", "editable", "enabled", "focusable", "focused", "scrollable",
                      "long-clickable", "password", "selected", "visible-to-user"):
                 ret[convert_to_camel_case(k)] = v == "true"
             elif k == "index":
