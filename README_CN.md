@@ -1065,10 +1065,12 @@ d.clear_toast()
 目前的这个watch_context是用threading启动的，每2s检查一次
 目前还只有click这一种触发操作
 
+每次调用 `.when()` 都传入一个 [XPath 选择器](XPATH_CN.md#xpath规则)。下面的例子中，开头的 `^` 表示按正则表达式匹配，`^(立即下载|立即更新)$` 可以匹配“立即下载”或“立即更新”。直接写 `立即下载|立即更新` 会把 `|` 当作普通字符。要让两个条件在同一屏幕上同时成立，可以连续调用两次 `.when()`。
+
 ```python
 with d.watch_context() as ctx:
     # 当同时出现 （立即下载 或 立即更新）和 取消 按钮的时候，点击取消
-    ctx.when("^立即(下载|更新)").when("取消").click()
+    ctx.when("^(立即下载|立即更新)$").when("取消").click()
     ctx.when("同意").click()
     ctx.when("确定").click()
     # 上面三行代码是立即执行完的，不会有什么等待
