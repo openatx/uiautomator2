@@ -1128,6 +1128,8 @@ Note: This interface is not highly recommended. It's better to check for pop-ups
 The current `watch_context` uses threading and checks every 2 seconds.
 Currently, only `click` is a trigger operation.
 
+Each `.when()` takes one [XPath selector](XPATH.md#xpath-rules). In the example below, the leading `^` tells the selector to treat `^(立即下载|立即更新)$` as a regular expression. Writing `立即下载|立即更新` would match that exact string, including the `|`. Chain two `.when()` calls when both selectors must match on the same screen.
+
 ```python
 with d.watch_context() as ctx:
     # When "Download Now" or "Update Now" and "Cancel" buttons appear simultaneously, click "Cancel"

@@ -319,9 +319,11 @@ Starting with `@` represents resourceId positioning.
 
 **Rule 3**
 
-Starting with `^` represents a regular expression.
+A leading `^` selects regular expression matching on `text`, `content-desc` or `resource-id`. The `^` stays in the pattern and anchors it to the start of the value.
 
-`^.*done` is equivalent to `//*[re:match(text(), '^.*done')]`
+- `Download|Update` matches the literal string `Download|Update`.
+- `^(Download|Update)$` matches either label exactly.
+- `^.*done` matches a value containing `done` anywhere.
 
 **Rule 4**
 
