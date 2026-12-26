@@ -460,14 +460,29 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
 
 * Touch and drag (Beta)
 
-    This is a lower-level raw interface, feels incomplete but usable. Note: percentages are not supported here.
+    `move(x, y)` sends one MOVE immediately. A scrollable view may ignore a
+    single large jump. For a continuous drag, use `steps` to send evenly
+    spaced events from the last `down` or `move` on the same display.
 
     ```python
-    d.touch.down(10, 10) # Simulate press down
-    time.sleep(.01) # Delay between down and move, control it yourself
-    d.touch.move(15, 15) # Simulate move
-    d.touch.up(10, 10) # Simulate release
+    # Main display, in pixels
+    drag = d.touch.down(360, 900).move(360, 300, steps=12).up(360, 300)
+    if not drag.ok:
+        print("A touch event was rejected")
+
+    # Virtual display, using fractions of its width and height
+    touch = d.display(5).touch  # replace 5 with your display ID
+    touch.down(0.5, 0.8).move(0.5, 0.2, steps=12, interval=0.025).up(0.5, 0.2)
     ```
+
+    `steps` counts MOVE events including the endpoint. It defaults to 1.
+    With multiple steps, call `down` first. The client sleeps for `interval`
+    seconds between events (default 0.02, set to 0 for no delay). Each event
+    also takes one RPC. If an injection returns `False`, the remaining steps
+    stop. The returned chain's `ok` reports success on the last display used.
+    A rejection persists through `up` until the next `down` on that display.
+    Keep the returned chain to check it. Each access to `d.touch` starts a
+    fresh chain. Relative coordinates are in [0, 1), so 1 means one pixel.
 
 Note: click, swipe, drag operations support percentage position values. Example:
 

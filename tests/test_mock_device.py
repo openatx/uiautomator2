@@ -288,6 +288,269 @@ def test_touch_and_gesture_coordinates(d, fake):
     ]
 
 
+def test_touch_move_interpolates_between_events(d, fake, monkeypatch):
+    sleeps = []
+
+    def record_sleep(seconds):
+        sleeps.append((seconds, fake.last_rpc("injectInputEvent")))
+
+    monkeypatch.setattr(time, "sleep", record_sleep)
+    touch = d.touch
+    result = touch.down(360, 2100).move(360, 600, steps=12).up(360, 600)
+    assert result is touch
+    assert result.ok is True
+    moves = [[2, 360, y, 0] for y in range(1975, 599, -125)]
+    assert fake.rpc_calls_of("injectInputEvent") == [
+        [0, 360, 2100, 0], *moves, [1, 360, 600, 0],
+    ]
+    assert sleeps == [(0.02, move) for move in moves[:-1]]
+
+
+def test_touch_proxy_interpolates_in_display_pixels(d, fake, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    touch = d.display(5).touch
+    assert touch.down(.5, .75).sleep(.1) is touch
+    assert touch.move(.25, .25, steps=4, interval=.01) is touch
+    assert touch.up(180, 320) is touch
+    assert touch.ok is True
+    assert fake.rpc_calls_of("injectInputEvent") == [
+        [0, 360, 960, 0, 5],
+        [2, 315, 800, 0, 5],
+        [2, 270, 640, 0, 5],
+        [2, 225, 480, 0, 5],
+        [2, 180, 320, 0, 5],
+        [1, 180, 320, 0, 5],
+    ]
+    assert len(fake.rpc_calls_of("getDisplays")) == 2
+    assert sleeps == [.1, .01, .01, .01]
+
+
+def test_touch_move_tracks_each_display_across_calls(d, fake, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    d.touch.down(10, 100)
+    d.touch.down(100, 200, 5)
+    d.touch.move(104, 180, 5, steps=2, interval=0)
+    d.touch.move(12, 80)
+    d.touch.move(16, 40, steps=2, interval=0).up(16, 40)
+    d.display(5).touch.move(100, 160, steps=2, interval=0)
+    d.touch.up(100, 160, display_id=5)
+    assert fake.rpc_calls_of("injectInputEvent") == [
+        [0, 10, 100, 0], [0, 100, 200, 0, 5],
+        [2, 102, 190, 0, 5], [2, 104, 180, 0, 5],
+        [2, 12, 80, 0],
+        [2, 14, 60, 0], [2, 16, 40, 0], [1, 16, 40, 0],
+        [2, 102, 170, 0, 5], [2, 100, 160, 0, 5], [1, 100, 160, 0, 5],
+    ]
+    assert sleeps == []
+
+
+def test_touch_move_does_not_rescale_subpixel_points(d, fake):
+    d.touch.down(0, 20, 5).move(1, 21, 5, steps=2, interval=0)
+    assert fake.rpc_calls_of("injectInputEvent") == [
+        [0, 0, 20, 0, 5], [2, .5, 20.5, 0, 5], [2, 1, 21, 0, 5],
+    ]
+    assert len(fake.rpc_calls_of("getDisplays")) == 1
+
+
+def test_touch_move_only_interpolates_active_gestures(d, fake, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    d.touch.move(30, 40).move(40, 50, steps=1)
+    with pytest.raises(ValueError, match="down"):
+        d.touch.move(.5, .5, steps=2)
+    d.touch.down(10, 20, 5)
+    with pytest.raises(ValueError, match="down"):
+        d.touch.move(30, 40, steps=2)
+    d.display(5).touch.up(10, 20)
+    with pytest.raises(ValueError, match="down"):
+        d.touch.move(.5, .5, 5, steps=2)
+    assert fake.rpc_calls_of("injectInputEvent") == [
+        [2, 30, 40, 0], [2, 40, 50, 0],
+        [0, 10, 20, 0, 5], [1, 10, 20, 0, 5],
+    ]
+    assert not fake.rpc_calls_of("getDisplays")
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("steps", [0, -1, True, False, 1.5, "3", None])
+def test_touch_move_rejects_invalid_steps(d, fake, steps):
+    before = list(fake.rpc_calls)
+    with pytest.raises(ValueError, match="steps"):
+        d.display(5).touch.move(.5, .5, steps=steps)
+    assert fake.rpc_calls == before
+
+
+@pytest.mark.parametrize("interval", [-1, True, "1", None, float("inf"),
+                                      float("nan")])
+def test_touch_move_rejects_invalid_interval(d, fake, interval):
+    before = list(fake.rpc_calls)
+    with pytest.raises(ValueError, match="interval"):
+        d.touch.move(.5, .5, display_id=5, steps=2, interval=interval)
+    assert fake.rpc_calls == before
+
+
+def test_touch_move_rejection_stops_steps_but_allows_up(d, monkeypatch):
+    calls = []
+
+    def inject(method, params, timeout):
+        assert method == "injectInputEvent"
+        calls.append(params)
+        return len(calls) != 3
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    touch = d.display(5).touch
+    touch.down(10, 20).move(50, 60, steps=4, interval=0).up(50, 60)
+    assert touch.ok is False
+    assert calls == [
+        (0, 10, 20, 0, 5), (2, 20, 30, 0, 5),
+        (2, 30, 40, 0, 5), (1, 50, 60, 0, 5),
+    ]
+    assert touch.down(10, 20).up(10, 20).ok is True
+
+
+@pytest.mark.parametrize("rejected", [0, 1, 2])
+def test_touch_rejection_invalidates_origin(d, monkeypatch, rejected):
+    def inject(method, params, timeout):
+        return params[0] != rejected
+
+    touch = d.touch.down(10, 20)
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    event = {0: touch.down, 1: touch.up, 2: touch.move}[rejected]
+    assert event(30, 40).ok is False
+    with pytest.raises(ValueError, match="down"):
+        d.touch.move(50, 60, steps=2)
+
+
+def test_touch_move_after_rejected_down_keeps_chain(d, monkeypatch):
+    actions = []
+
+    def inject(method, params, timeout):
+        actions.append(params[0])
+        return params[0] != 0
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    result = d.touch.down(10, 20).move(30, 40, steps=2).up(30, 40)
+    assert result.ok is False
+    assert actions == [0, 1]
+
+
+def test_touch_move_rpc_error_invalidates_origin(d, monkeypatch):
+    def fail(method, params, timeout):
+        raise RPCUnknownError("injection failed")
+
+    d.touch.down(10, 20)
+    monkeypatch.setattr(d, "jsonrpc_call", fail)
+    with pytest.raises(RPCUnknownError, match="injection failed"):
+        d.touch.move(30, 40, steps=2)
+    with pytest.raises(ValueError, match="down"):
+        d.touch.move(50, 60, steps=2)
+
+
+def test_touch_forgets_released_display(d):
+    display_id = d.create_virtual_display(width=720, height=1280)
+    touch = d.display(display_id).touch.down(10, 20)
+    assert d.release_virtual_display(display_id)
+    with pytest.raises(ValueError, match="down"):
+        touch.move(30, 40, steps=2)
+
+
+def test_touch_rejection_is_scoped_to_display(d, monkeypatch):
+    calls = []
+
+    def inject(method, params, timeout):
+        calls.append(params)
+        return len(calls) != 1
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    t = d.touch.down(10, 20, 5)
+    assert t.ok is False
+    with pytest.raises(ValueError, match="display 0"):
+        t.move(30, 40, steps=2)
+    assert t.down(20, 30).ok is True
+    assert t.move(30, 40, 5, steps=2).ok is False
+    assert t.up(30, 40, 5).ok is False
+    assert t.move(40, 50, steps=2, interval=0).up(40, 50).ok is True
+    assert calls == [
+        (0, 10, 20, 0, 5), (0, 20, 30, 0), (1, 30, 40, 0, 5),
+        (2, 30, 40, 0), (2, 40, 50, 0), (1, 40, 50, 0),
+    ]
+
+
+@pytest.mark.parametrize("proxy", [True, False])
+@pytest.mark.parametrize("response", [True, None, False])
+def test_touch_legacy_dispatch(d, monkeypatch, proxy, response):
+    calls = []
+
+    def inject(method, params, timeout):
+        calls.append(params)
+        return response
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("extra wait"))
+    t = d.display(0).touch if proxy else d.touch
+    assert t.down(10, 20).move(20, 30).up(20, 30) is t
+    assert calls == [(0, 10, 20, 0), (2, 20, 30, 0), (1, 20, 30, 0)]
+    assert t.ok is (response is not False)
+
+
+@pytest.mark.parametrize("display_id", [0, 956])
+@pytest.mark.parametrize("proxy", [True, False])
+def test_touch_mixed_coordinates(d, fake, display_id, proxy):
+    fake.display_sizes[956] = (720, 1280)
+    width, height = fake.display_sizes[display_id]
+    t = d.display(display_id).touch if proxy else d.touch
+    kw = {} if proxy else {"display_id": display_id}
+    t.down(.5, 1, **kw).move(1, .5, steps=3, interval=0, **kw)
+    events = fake.rpc_calls_of("injectInputEvent")
+    suffix = [0, display_id] if display_id else [0]
+    assert events[0] == [0, width // 2, 1, *suffix]
+    assert events[-1] == [2, 1, height // 2, *suffix]
+    assert len(events) == 4
+    for i in (1, 2):
+        x = (width // 2 * (3 - i) + i) / 3
+        y = (3 - i + height // 2 * i) / 3
+        assert events[i] == pytest.approx([2, x, y, *suffix])
+
+
+def test_touch_origin_belongs_to_device(d, fake):
+    d.touch.down(10, 20, 5)
+    with mock_device(serial="independent") as other:
+        with pytest.raises(ValueError, match="down"):
+            other.display(5).touch.move(30, 40, steps=2)
+        assert not other.adb_device.rpc_calls_of("injectInputEvent")
+    d.display(5).touch.move(30, 40, steps=2, interval=0)
+    assert fake.rpc_calls_of("injectInputEvent")[-2] == [2, 20, 30, 0, 5]
+
+
+def test_touch_stop_before_sleep_on_rejection(d, monkeypatch):
+    actions = []
+    sleeps = []
+
+    def inject(method, params, timeout):
+        actions.append(params[0])
+        return len(actions) != 3
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    t = d.touch.down(10, 20).move(40, 50, steps=3, interval=.03)
+    assert t.ok is False
+    assert sleeps == [.03]
+    assert actions == [0, 2, 2]
+
+
+def test_touch_move_keyword_only_and_validation(d, fake):
+    before = list(fake.rpc_calls)
+    with pytest.raises(TypeError):
+        d.touch.move(30, 40, 5, 3)
+    with pytest.raises(TypeError):
+        d.display(5).touch.move(30, 40, 3)
+    with pytest.raises(ValueError, match="display_id"):
+        d.touch.move(.1, .2, True, steps=3)
+    assert fake.rpc_calls == before
+
+
 def test_swipe_and_drag_parameters(d, fake):
     d.swipe(0.1, 0.5, 0.9, 0.5, steps=10)
     assert fake.last_rpc("swipe") == [108, 960, 972, 960, 10]
