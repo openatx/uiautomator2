@@ -543,6 +543,10 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = d.dump_hierarchy(root_in_active=True)
     ```
 
+    Windows are listed topmost first. The root node of each window has
+    `window-type` (value of `AccessibilityWindowInfo.TYPE_*`: 1 application,
+    2 input method, 3 system) and `window-layer`.
+
 * Multiple displays (VirtualDisplay)
 
     Android 10+ can create virtual displays at runtime. Coordinate gestures
