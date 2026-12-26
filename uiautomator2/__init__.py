@@ -101,6 +101,8 @@ def _missing_display_focus_flags(flags: int) -> List[str]:
 # pasteClipboard injects Ctrl+V and returns before the focused view reads the
 # clipboard; wait this long for the text to show up before restoring.
 PASTE_CONSUME_TIMEOUT = 1.0
+# Seconds between successive MOVE events in an interpolated touch.move().
+_TOUCH_MOVE_INTERVAL = 0.02
 # A swipe-form long_click must not run up to the JSON-RPC deadline: leaving a
 # margin avoids a timeout that jsonrpc_call would treat as a server failure and
 # retry, injecting the same gesture twice.
@@ -363,39 +365,112 @@ class _Device(_BaseClient):
             logger.debug(f"operation [{operation_name}] post-delay {after}s")
             time.sleep(after)
 
+    @cached_property
+    def _touch_positions(self):
+        # Each access to d.touch creates a fresh chain. Keep active positions
+        # in pixels on the device so separate calls and display proxies agree.
+        return {}
+
     @property
     def touch(self):
-        """
-        ACTION_DOWN: 0 ACTION_MOVE: 2
-        touch.down(x, y)
-        touch.move(x, y)
-        touch.up(x, y)
+        """Inject single-pointer events on a display.
+
+        A single MOVE may be ignored by a scrollable view. Use multiple
+        steps for a drag, or use swipe() for a complete swipe::
+
+            d.touch.down(360, 900).move(360, 300, steps=12).up(360, 300)
+            d.display(5).touch.down(.5, .8).move(.5, .2, steps=12).up(.5, .2)
+
+        The chain's ``ok`` reports whether any injection was rejected on
+        the most recently addressed display since its last down(). Each
+        access to d.touch returns a fresh chain. RPC errors propagate.
         """
         ACTION_DOWN = 0
         ACTION_MOVE = 2
         ACTION_UP = 1
 
-        obj: "Device" = self
+        obj = self
+        positions = self._touch_positions
 
-        class _Touch(object):
+        class _Touch:
+            def __init__(self):
+                self._display_id = 0
+                self._rejected = set()
+
+            @property
+            def ok(self):
+                return self._display_id not in self._rejected
+
             def _inject(self, action: int, x, y, display_id: int):
-                _validate_display_id(display_id)
-                x, y = obj.pos_rel2abs(x, y, display_id)
+                # Invalidate the origin on UP, rejection or RPC failure.
+                self._display_id = display_id
+                active = positions.pop(display_id, None) is not None
                 if display_id == 0:
-                    obj.jsonrpc.injectInputEvent(action, x, y, 0)
+                    result = obj.jsonrpc.injectInputEvent(action, x, y, 0)
                 else:
-                    obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
-                return self
+                    result = obj.jsonrpc.injectInputEvent(
+                        action, x, y, 0, display_id)
+                if result is False:
+                    self._rejected.add(display_id)
+                elif (action == ACTION_DOWN
+                      or (action == ACTION_MOVE and active)):
+                    positions[display_id] = x, y
+                return result
 
             def down(self, x, y, display_id: int = 0):
-                return self._inject(ACTION_DOWN, x, y, display_id)
+                _validate_display_id(display_id)
+                x, y = obj.pos_rel2abs(x, y, display_id)
+                self._rejected.discard(display_id)
+                self._inject(ACTION_DOWN, x, y, display_id)
+                return self
 
-            def move(self, x, y, display_id: int = 0):
-                return self._inject(ACTION_MOVE, x, y, display_id)
+            def move(self, x, y, display_id: int = 0, *, steps: int = 1,
+                     interval: float = _TOUCH_MOVE_INTERVAL):
+                """Send steps MOVE events, including the exact endpoint.
+
+                steps is a positive integer, default 1 (a single MOVE).
+                Multiple steps need a down on the same display. Wait
+                interval seconds between events (default 0.02, zero skips
+                the wait). A rejected event stops the remaining steps.
+
+                Example:
+                    d.touch.down(50, 600).move(50, 100, steps=8).up(50, 100)
+                """
+                _validate_display_id(display_id)
+                _validate_positive_int(steps, "steps")
+                if (isinstance(interval, bool)
+                        or not isinstance(interval, (int, float))
+                        or not 0 <= interval < float("inf")):
+                    raise ValueError(
+                        "interval must be finite and non-negative")
+                if steps > 1 and display_id not in positions:
+                    # A rejected down() must still let a chain reach up().
+                    if display_id in self._rejected:
+                        self._display_id = display_id
+                        return self
+                    raise ValueError(
+                        "move() with steps > 1 requires a successful "
+                        f"down() on display {display_id}")
+
+                x, y = obj.pos_rel2abs(x, y, display_id)
+                if steps > 1:
+                    sx, sy = positions[display_id]
+                    for i in range(1, steps):
+                        px = sx + (x - sx) * i / steps
+                        py = sy + (y - sy) * i / steps
+                        result = self._inject(ACTION_MOVE, px, py, display_id)
+                        if result is False:
+                            return self
+                        if interval:
+                            time.sleep(interval)
+                self._inject(ACTION_MOVE, x, y, display_id)
+                return self
 
             def up(self, x, y, display_id: int = 0):
-                """ ACTION_UP x, y """
-                return self._inject(ACTION_UP, x, y, display_id)
+                _validate_display_id(display_id)
+                x, y = obj.pos_rel2abs(x, y, display_id)
+                self._inject(ACTION_UP, x, y, display_id)
+                return self
 
             def sleep(self, seconds: float):
                 time.sleep(seconds)
@@ -1123,7 +1198,10 @@ class _Device(_BaseClient):
         destroyed or moved to the main display.
         """
         _validate_display_id(display_id)
-        return self._display_rpc("releaseVirtualDisplay", display_id)
+        released = self._display_rpc("releaseVirtualDisplay", display_id)
+        if released:
+            self._touch_positions.pop(display_id, None)
+        return released
 
     def _display_rpc(self, method: str, *params):
         """Call a multi-display RPC with the usual old-apk hint."""
@@ -1886,24 +1964,32 @@ class DisplayProxy:
 
     @property
     def touch(self):
-        device = self._device
+        """Inject touch events on this display, see ``Device.touch``."""
+        touch = self._device.touch
         display_id = self.display_id
 
-        class _Touch(object):
+        class _Touch:
+            @property
+            def ok(self):
+                return touch.ok
+
             def down(self, x, y):
-                device.touch.down(x, y, display_id=display_id)
+                touch.down(x, y, display_id=display_id)
                 return self
 
-            def move(self, x, y):
-                device.touch.move(x, y, display_id=display_id)
+            def move(self, x, y, *, steps: int = 1,
+                     interval: float = _TOUCH_MOVE_INTERVAL):
+                """Move on this display with Device.touch.move pacing."""
+                touch.move(x, y, display_id=display_id,
+                           steps=steps, interval=interval)
                 return self
 
             def up(self, x, y):
-                device.touch.up(x, y, display_id=display_id)
+                touch.up(x, y, display_id=display_id)
                 return self
 
             def sleep(self, seconds: float):
-                time.sleep(seconds)
+                touch.sleep(seconds)
                 return self
 
         return _Touch()
