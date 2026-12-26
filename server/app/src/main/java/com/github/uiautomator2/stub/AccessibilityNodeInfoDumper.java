@@ -22,7 +22,7 @@ import org.xmlpull.v1.XmlSerializer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -54,7 +54,7 @@ class AccessibilityNodeInfoDumper {
 
             for (AccessibilityNodeInfo root : getWindowRoots(device, rootInActive)) {
                 dumpNodeRec(root, serializer, 0, device.getDisplayWidth(),
-                            device.getDisplayHeight(), maxDepth);
+                            device.getDisplayHeight(), maxDepth, root.getWindow());
             }
 
             serializer.endTag("", "hierarchy");
@@ -89,7 +89,7 @@ class AccessibilityNodeInfoDumper {
         int width = device.getDisplayWidth(displayId);
         int height = device.getDisplayHeight(displayId);
         for (AccessibilityNodeInfo root : getWindowRoots(device, rootInActive, displayId)) {
-            dumpNodeRec(root, serializer, 0, width, height, maxDepth);
+            dumpNodeRec(root, serializer, 0, width, height, maxDepth, root.getWindow());
         }
 
         serializer.endTag("", "hierarchy");
@@ -103,22 +103,12 @@ class AccessibilityNodeInfoDumper {
     static AccessibilityNodeInfo[] getWindowRoots(UiDevice device, boolean rootInActive) {
         device.waitForIdle();
 
-        Set<AccessibilityNodeInfo> roots = new HashSet<>();
+        Set<AccessibilityNodeInfo> roots = new LinkedHashSet<>();
 //        UiAutomation uiAutomation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         UiAutomation uiAutomation = UiDevice.getInstance(InstrumentShellWrapper.getInstance()).getUiAutomation();
 
-        // Ensure the active window root is included.
-        AccessibilityNodeInfo activeRoot = uiAutomation.getRootInActiveWindow();
-        if (activeRoot != null) {
-            roots.add(activeRoot);
-        } else {
-            Log.w(TAG, "Active window root not found.");
-        }
-        if (rootInActive) {
-            return roots.toArray(new AccessibilityNodeInfo[0]);
-        }
         // Support multi-window searches for API level 21 and up.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        if (!rootInActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             for (final AccessibilityWindowInfo window : getWindows(uiAutomation)) {
                 final AccessibilityNodeInfo root = window.getRoot(); // AccessibilityNodeInfoHelper.Api21Impl.getRoot(window);
                 if (root == null) {
@@ -127,6 +117,13 @@ class AccessibilityNodeInfoDumper {
                 }
                 roots.add(root);
             }
+        }
+        // Ensure the active window root is included.
+        AccessibilityNodeInfo activeRoot = uiAutomation.getRootInActiveWindow();
+        if (activeRoot != null) {
+            roots.add(activeRoot);
+        } else {
+            Log.w(TAG, "Active window root not found.");
         }
         return roots.toArray(new AccessibilityNodeInfo[0]);
     }
@@ -142,7 +139,7 @@ class AccessibilityNodeInfoDumper {
         }
         device.waitForIdle();
 
-        Set<AccessibilityNodeInfo> roots = new HashSet<>();
+        Set<AccessibilityNodeInfo> roots = new LinkedHashSet<>();
         UiAutomation uiAutomation = device.getUiAutomation();
         SparseArray<List<AccessibilityWindowInfo>> allWindows =
                 uiAutomation.getWindowsOnAllDisplays();
@@ -183,8 +180,12 @@ class AccessibilityNodeInfoDumper {
     }
 
     private static void dumpNodeRec(AccessibilityNodeInfo node, XmlSerializer serializer,int index,
-            int width, int height, int maxDepth) throws IOException {
+            int width, int height, int maxDepth, AccessibilityWindowInfo window) throws IOException {
         serializer.startTag("", "node");
+        if (window != null) {
+            serializer.attribute("", "window-type", Integer.toString(window.getType()));
+            serializer.attribute("", "window-layer", Integer.toString(window.getLayer()));
+        }
         if (!nafExcludedClass(node) && !nafCheck(node))
             serializer.attribute("", "NAF", Boolean.toString(true));
         serializer.attribute("", "index", Integer.toString(index));
@@ -236,7 +237,7 @@ class AccessibilityNodeInfoDumper {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child != null) {
                     if (child.isVisibleToUser()) {
-                        dumpNodeRec(child, serializer, i, width, height, maxDepth-1);
+                        dumpNodeRec(child, serializer, i, width, height, maxDepth-1, null);
                         child.recycle();
                     } else {
                         Log.i(TAG, String.format("Skipping invisible child: %s", child));

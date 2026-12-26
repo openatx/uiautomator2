@@ -534,6 +534,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     xml = d.dump_hierarchy(root_in_active=True)
     ```
 
+    窗口按从上到下的层级顺序输出，每个窗口的根节点带有 `window-type`
+    （`AccessibilityWindowInfo.TYPE_*`：1 应用，2 输入法，3 系统）和 `window-layer` 属性。
+
 * 多屏 / 虚拟屏（VirtualDisplay）
 
     Android 10+ 可以在运行时创建虚拟屏。坐标手势可以直接传 `display_id`，
