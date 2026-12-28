@@ -171,6 +171,44 @@ def test_child_by_text_scroll_search_missing_exists_is_false(d):
     assert parent.child_by_text("Settings", allow_scroll_search=True).exists
 
 
+@pytest.mark.parametrize("lookup,argument,expected_bounds", [
+    ("child_by_text", "Settings", (80, 300, 1000, 420)),
+    ("child_by_description", "pinch image", (100, 1300, 500, 1500)),
+    ("child_by_instance", 0, (80, 300, 1000, 420)),
+])
+@pytest.mark.parametrize("operation", ["click", "long_click", "swipe", "screenshot", "gesture", "drag_to"])
+def test_rpc_child_handle_coordinate_operations(d, fake, lookup, argument, expected_bounds, operation):
+    # Unlike regular selectors, the server returns an opaque string handle.
+    child = getattr(d(resourceId="android:id/content"), lookup)(
+        argument, className="android.widget.TextView")
+    assert isinstance(child.selector, str)
+    assert child.exists
+    assert child.bounds() == expected_bounds
+    lx, ly, rx, ry = expected_bounds
+    cx, cy = (lx + rx) / 2, (ly + ry) / 2
+    if operation == "click":
+        child.click(timeout=0)
+        assert fake.last_rpc("click") == [cx, cy]
+    elif operation == "long_click":
+        child.long_click(duration=0.4, timeout=0)
+        assert fake.last_rpc("click") == [cx, cy, 400]
+    elif operation == "swipe":
+        child.swipe("up", steps=15)
+        assert fake.last_rpc("swipe") == [cx, cy, cx, ly, 15]
+    elif operation == "screenshot":
+        assert child.screenshot().size == (rx - lx, ry - ly)
+    elif operation == "gesture":
+        child.gesture((0.5, 0.5), (0.6, 0.6), (0.4, 0.4), (0.3, 0.3), steps=20)
+        assert fake.last_rpc("gesture") == [
+            child.selector,
+            {"x": 540, "y": 960}, {"x": 648, "y": 1152},
+            {"x": 432, "y": 768}, {"x": 324, "y": 576}, 20,
+        ]
+    else:
+        child.drag_to(0.5, 0.5, timeout=0, duration=0.01)
+        assert fake.last_rpc("dragTo") == [child.selector, 540, 960, 2]
+
+
 def test_exists_timeout_sends_milliseconds(d, fake):
     started = time.monotonic()
     assert d(text="Missing").exists(timeout=0.1) is False

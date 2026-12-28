@@ -246,6 +246,10 @@ class UiObject(object):
 
     @property
     def _display_id(self):
+        # child_by_xxx returns a legacy server-held object ID, not a Selector.
+        # It has no display metadata; preserve the session's default display.
+        if isinstance(self.selector, str):
+            return None
         return self.selector.get("displayId")
 
     def _session_call(self, name, *args, **kwargs):

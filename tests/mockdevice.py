@@ -382,6 +382,7 @@ class MockAdbDevice(AdbDevice):
         self.display_rotation = 0
         self.screen_on = True
         self._lock = threading.Lock()
+        self._ui_objects: Dict[str, Dict[str, Any]] = {}
         self._screenshot_b64 = None
 
     # -- adb surface -----------------------------------------------------
@@ -458,8 +459,11 @@ class MockAdbDevice(AdbDevice):
         walk(screen, 0)
         return flat
 
-    def select(self, selector: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def select(self, selector: Union[Dict[str, Any], str]) -> List[Dict[str, Any]]:
         with self._lock:
+            if isinstance(selector, str):
+                node = self._ui_objects.get(selector)
+                return [node] if any(node is n for n in self.nodes()) else []
             display_id = int(selector.get("displayId", 0))
             found = [node for node in self.nodes(display_id)
                      if _matches(node, selector)]
@@ -843,7 +847,7 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
         return [_info(node) for node in device.select(params[0])]
     if method == "exist":
         selector = params[0]
-        if not selector.get("childOrSibling"):
+        if not isinstance(selector, str) and not selector.get("childOrSibling"):
             # The real server turns a flat selector into a BySelector, which
             # cannot carry instance, so the instance is dropped and any single
             # match answers True (issue #1241). A selector chain takes the
@@ -932,13 +936,21 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "clearTextField":
         _require(device, params[0])["text"] = ""
         return True
-    if method == "childByText":
-        parent, _selector, text = params[0], params[1], params[2]
+    if method in ("childByText", "childByDescription", "childByInstance"):
+        parent, selector, value = params[:3]
         base = _require(device, parent)
-        for child in base.get("children", []):
-            if child.get("text") == text:
-                return {"text": text}
-        raise MockRPCError(-32002, "uiautomator.UiObjectNotFoundException: %r" % text)
+        children = [child for child in base.get("children", []) if _matches(child, selector)]
+        if method == "childByInstance":
+            candidates = children[value:value + 1]
+        else:
+            field = "text" if method == "childByText" else "content-desc"
+            candidates = [child for child in children if child.get(field) == value]
+        if not candidates:
+            raise MockRPCError(-32002, "uiautomator.UiObjectNotFoundException: %r" % value)
+        # The Java API returns an opaque string ID, not a selector dictionary.
+        handle = "ui-object-%d" % len(device._ui_objects)
+        device._ui_objects[handle] = candidates[0]
+        return handle
     raise MockRPCError(-32601, "Method not found: %s" % method)
 
 
