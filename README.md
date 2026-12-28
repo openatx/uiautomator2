@@ -469,25 +469,36 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     d.touch.up(10, 10) # Simulate release
     ```
 
-* Multi-touch (requires a new u2.apk)
+* Multi-touch / W3C actions (requires a new u2.apk)
+
+    `perform_actions` executes W3C WebDriver action sequences, matching the
+    `actions` payload of WebDriverAgent's `POST /actions` endpoint. Each pointer
+    source becomes one finger; coordinates below 1 are resolved as percentages
+    of the target display.
 
     ```python
-    # one trajectory per finger; supports percentage coordinates too
+    actions = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 0.4, "y": 0.5},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pause", "duration": 100},
+            {"type": "pointerMove", "duration": 100, "x": 0.3, "y": 0.5},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    d.touch.perform_actions(actions)
+    d.touch.perform_actions({"actions": actions})
+
+    # A two-finger pinch can also be written as one trajectory per finger
     d.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
-                   [(0.6, 0.5), (0.7, 0.5)]])
-    d.perform_multi_pointer_gesture([[(100, 200), (100, 400)],
-                                     [(300, 200), (300, 400)]])
+                             [(0.6, 0.5), (0.7, 0.5)]])
 
-    # interactive pointers: down/move/up each finger by pointer_id
-    d.touch.down(100, 200, pointer_id=0)
-    d.touch.down(300, 200, pointer_id=1)
-    d.touch.move(100, 400, pointer_id=0)
-    d.touch.up(300, 200, pointer_id=1)
-    d.touch.up(100, 400, pointer_id=0)
-
-    # on a virtual display pass display_id or use the display handle
-    d.display(5).touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
-                              [(0.6, 0.5), (0.7, 0.5)]])
+    # On a virtual display pass display_id or use the display handle
+    d.perform_actions(actions, display_id=5)
+    d.display(5).touch.perform_actions(actions)
     ```
 
 Note: click, swipe, drag operations support percentage position values. Example:
@@ -571,9 +582,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     display-scoped call default to that screen. Relative coordinates (0~1) are
     resolved against the target display, not the physical screen. Hierarchy,
     selector, xpath and key events on a secondary display need Android 11
-    (API 30) and a u2.apk with multi-display support. Multi-touch gestures
-    (`d.touch.perform_actions`, `perform_multi_pointer_gesture`, `pointer_id`) also need
-    a u2.apk with multi-pointer support.
+    (API 30) and a u2.apk with multi-display support. Multi-touch actions
+    (`d.touch.perform_actions`, W3C `/actions` format) also need a u2.apk with
+    multi-pointer support.
 
     ```python
     # [{'id': 0, 'width': 1080, 'height': 2400},

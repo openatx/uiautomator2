@@ -887,8 +887,7 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
     if method == "sendAction":
         return True
     if method in ("pressKey", "pressKeyCode", "longPressKey", "longPressKeyCode",
-                  "injectInputEvent", "performMultiPointerGesture",
-                  "pointerDown", "pointerMove", "pointerUp", "swipe",
+                  "injectInputEvent", "performActions", "swipe",
                   "swipePoints", "drag", "dragTo", "flingForward", "flingBackward",
                   "flingToBeginning", "flingToEnd", "scrollForward", "scrollBackward",
                   "scrollToBeginning", "scrollToEnd", "scrollTo", "gesture",

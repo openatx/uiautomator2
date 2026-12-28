@@ -355,6 +355,29 @@ public class TouchController {
         return -1;
     }
 
+    public synchronized boolean performActions(int displayId, Object actions) {
+        return TouchActions.perform(this, displayId, actions);
+    }
+
+    synchronized boolean moveActivePointers(int displayId, Map<Integer, float[]> positions) {
+        if (displayId < 0 || displayId != mActiveDisplayId) {
+            return false;
+        }
+        if (mActivePointers.isEmpty()) {
+            return positions.isEmpty();
+        }
+        for (Map.Entry<Integer, float[]> entry : positions.entrySet()) {
+            MotionEvent.PointerCoords coords = mActivePointers.get(entry.getKey());
+            if (coords == null) {
+                return false;
+            }
+            float[] position = entry.getValue();
+            coords.x = position[0];
+            coords.y = position[1];
+        }
+        return injectActivePointers(MotionEvent.ACTION_MOVE, displayId);
+    }
+
     private boolean injectActivePointers(int action, int displayId) {
         int count = mActivePointers.size();
         if (count == 0) {

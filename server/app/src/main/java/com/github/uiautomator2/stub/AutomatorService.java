@@ -212,51 +212,28 @@ public interface AutomatorService {
     boolean injectInputEvent(int action, float x, float y, int metaState, int displayId);
 
     /**
-     * Perform a multi-pointer gesture on the default display.
+     * Perform W3C WebDriver pointer actions on the default display.
      *
-     * @param points one trajectory per pointer, each a list of [x, y] points
+     * <p>The argument follows the {@code actions} array of the W3C WebDriver
+     * actions endpoint (and WebDriverAgent's {@code POST /actions}): each
+     * pointer source has {@code type="pointer"}, an {@code id} and a list of
+     * {@code pointerMove}, {@code pointerDown}, {@code pointerUp} or
+     * {@code pause} items. An object with an {@code actions} key is accepted
+     * as well.</p>
+     *
+     * @param actions W3C actions array or {"actions": [...]} object
      * @return true if every injected event was accepted
      */
-    boolean performMultiPointerGesture(float[][][] points);
+    boolean performActions(Object actions);
 
     /**
-     * Perform a multi-pointer gesture on the specified display.
+     * Perform W3C WebDriver pointer actions on the specified display.
      *
+     * @param actions   W3C actions array or {"actions": [...]} object
      * @param displayId target display ID
-     * @param points    one trajectory per pointer, each a list of [x, y] points
      * @return true if every injected event was accepted
      */
-    boolean performMultiPointerGesture(int displayId, float[][][] points);
-
-    /**
-     * Press an additional pointer down, starting a gesture when none is active.
-     */
-    boolean pointerDown(int pointerId, float x, float y);
-
-    /**
-     * Press an additional pointer down on the specified display.
-     */
-    boolean pointerDown(int pointerId, float x, float y, int displayId);
-
-    /**
-     * Move an active pointer.
-     */
-    boolean pointerMove(int pointerId, float x, float y);
-
-    /**
-     * Move an active pointer on the specified display.
-     */
-    boolean pointerMove(int pointerId, float x, float y, int displayId);
-
-    /**
-     * Lift an active pointer, ending the gesture when it was the last one.
-     */
-    boolean pointerUp(int pointerId, float x, float y);
-
-    /**
-     * Lift an active pointer on the specified display.
-     */
-    boolean pointerUp(int pointerId, float x, float y, int displayId);
+    boolean performActions(Object actions, int displayId);
 
     /**
      * Helper method used for debugging to dump the current window's layout hierarchy.

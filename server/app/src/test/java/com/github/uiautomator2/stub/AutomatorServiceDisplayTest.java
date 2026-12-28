@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -99,50 +100,14 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
-        public boolean performMultiPointerGesture(float[][][] points) {
-            calls.add("multi1:" + points.length);
+        public boolean performActions(Object actions) {
+            calls.add("actions1:" + ((List<?>) actions).size());
             return true;
         }
 
         @Override
-        public boolean performMultiPointerGesture(int displayId, float[][][] points) {
-            calls.add("multi2:" + displayId + ":" + points.length);
-            return true;
-        }
-
-        @Override
-        public boolean pointerDown(int pointerId, float x, float y) {
-            calls.add("pointerDown3:" + pointerId + "," + x + "," + y);
-            return true;
-        }
-
-        @Override
-        public boolean pointerDown(int pointerId, float x, float y, int displayId) {
-            calls.add("pointerDown4:" + pointerId + "," + x + "," + y + "," + displayId);
-            return true;
-        }
-
-        @Override
-        public boolean pointerMove(int pointerId, float x, float y) {
-            calls.add("pointerMove3:" + pointerId + "," + x + "," + y);
-            return true;
-        }
-
-        @Override
-        public boolean pointerMove(int pointerId, float x, float y, int displayId) {
-            calls.add("pointerMove4:" + pointerId + "," + x + "," + y + "," + displayId);
-            return true;
-        }
-
-        @Override
-        public boolean pointerUp(int pointerId, float x, float y) {
-            calls.add("pointerUp3:" + pointerId + "," + x + "," + y);
-            return true;
-        }
-
-        @Override
-        public boolean pointerUp(int pointerId, float x, float y, int displayId) {
-            calls.add("pointerUp4:" + pointerId + "," + x + "," + y + "," + displayId);
+        public boolean performActions(Object actions, int displayId) {
+            calls.add("actions2:" + ((List<?>) actions).size() + ":" + displayId);
             return true;
         }
 
@@ -396,17 +361,15 @@ public class AutomatorServiceDisplayTest {
         assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0,2]").get("result").asBoolean());
 
-        assertTrue(invokeJsonRpc(rpc, "performMultiPointerGesture",
-                "[[[[10,20]],[[50,60]]]]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "performMultiPointerGesture",
-                "[2,[[[10,20]],[[50,60]]]]").get("result").asBoolean());
-
-        assertTrue(invokeJsonRpc(rpc, "pointerDown", "[1,10.5,20.5]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "pointerDown", "[1,10.5,20.5,2]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "pointerMove", "[1,11.5,21.5]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "pointerMove", "[1,11.5,21.5,2]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "pointerUp", "[1,12.5,22.5]").get("result").asBoolean());
-        assertTrue(invokeJsonRpc(rpc, "pointerUp", "[1,12.5,22.5,2]").get("result").asBoolean());
+        String actionsJson = "[{\"type\":\"pointer\",\"id\":\"finger1\","
+                + "\"parameters\":{\"pointerType\":\"touch\"},"
+                + "\"actions\":[{\"type\":\"pointerMove\",\"duration\":0,\"x\":10,\"y\":20},"
+                + "{\"type\":\"pointerDown\",\"button\":0},"
+                + "{\"type\":\"pointerUp\",\"button\":0}]}]";
+        assertTrue(invokeJsonRpc(rpc, "performActions",
+                "[" + actionsJson + "]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "performActions",
+                "[" + actionsJson + ",2]").get("result").asBoolean());
 
         assertEquals(Arrays.asList(
                 "click2:100,200",
@@ -420,14 +383,8 @@ public class AutomatorServiceDisplayTest {
                 "swipePoints3:[10, 20, 30, 40],15,2",
                 "inject4:0,10.5,20.5,0",
                 "inject5:0,10.5,20.5,0,2",
-                "multi1:2",
-                "multi2:2:2",
-                "pointerDown3:1,10.5,20.5",
-                "pointerDown4:1,10.5,20.5,2",
-                "pointerMove3:1,11.5,21.5",
-                "pointerMove4:1,11.5,21.5,2",
-                "pointerUp3:1,12.5,22.5",
-                "pointerUp4:1,12.5,22.5,2"
+                "actions1:1",
+                "actions2:1:2"
         ), service.calls);
     }
 
@@ -815,5 +772,112 @@ public class AutomatorServiceDisplayTest {
                 pointerUp1 + ":2:1,0@5",
                 MotionEvent.ACTION_UP + ":1:1@5"
         ), events);
+    }
+
+    @Test
+    public void touchControllerPerformActionsExecutesW3CPinch() throws IOException {
+        String actionsJson = "["
+                + "{\"type\":\"pointer\",\"id\":\"finger1\","
+                + "\"parameters\":{\"pointerType\":\"touch\"},\"actions\":["
+                + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":10,\"y\":20},"
+                + "{\"type\":\"pointerDown\",\"button\":0},"
+                + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":10,\"y\":40},"
+                + "{\"type\":\"pointerUp\",\"button\":0}]},"
+                + "{\"type\":\"pointer\",\"id\":\"finger2\","
+                + "\"parameters\":{\"pointerType\":\"touch\"},\"actions\":["
+                + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":50,\"y\":20},"
+                + "{\"type\":\"pointerDown\",\"button\":0},"
+                + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":50,\"y\":40},"
+                + "{\"type\":\"pointerUp\",\"button\":0}]}]";
+        Object actions = MAPPER.readValue(actionsJson, Object.class);
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                StringBuilder ids = new StringBuilder();
+                for (int i = 0; i < pointerCount; i++) {
+                    if (i > 0) ids.append(",");
+                    ids.append(properties[i].id);
+                }
+                events.add(action + ":" + pointerCount + ":" + ids + "@" + displayId
+                        + "@" + pointerCoords[0].x + "," + pointerCoords[0].y);
+                return true;
+            }
+        };
+
+        assertTrue(controller.performActions(5, actions));
+        int pointerDown = MotionEvent.ACTION_POINTER_DOWN
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerUp = MotionEvent.ACTION_POINTER_UP
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        assertEquals(Arrays.asList(
+                MotionEvent.ACTION_DOWN + ":1:0@5@10.0,20.0",
+                pointerDown + ":2:0,1@5@10.0,20.0",
+                MotionEvent.ACTION_MOVE + ":2:0,1@5@10.0,40.0",
+                pointerUp + ":2:0,1@5@10.0,40.0",
+                MotionEvent.ACTION_UP + ":1:0@5@10.0,40.0"
+        ), events);
+
+        // The {"actions": [...]} wrapper accepted by WebDriverAgent's /actions.
+        Object wrapped = MAPPER.readValue("{\"actions\":" + actionsJson + "}", Object.class);
+        assertTrue(controller.performActions(0, wrapped));
+    }
+
+    @Test
+    public void touchControllerPerformActionsRejectsInvalidActionsSafely() throws IOException {
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                events.add("inject");
+                return true;
+            }
+        };
+        assertFalse(controller.performActions(0, null));
+        assertFalse(controller.performActions(0, Collections.emptyList()));
+        assertFalse(controller.performActions(0, MAPPER.readValue(
+                "[{\"type\":\"key\",\"id\":\"k\",\"actions\":[{\"type\":\"keyDown\","
+                        + "\"value\":\"a\"}]}]", Object.class)));
+        assertFalse(controller.performActions(-1, MAPPER.readValue(
+                "[{\"type\":\"pointer\",\"id\":\"finger1\",\"actions\":["
+                        + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":10,\"y\":20},"
+                        + "{\"type\":\"pointerDown\",\"button\":0},"
+                        + "{\"type\":\"pointerUp\",\"button\":0}]}]", Object.class)));
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
+    public void touchControllerPerformActionsInterpolatesPointerMoveDuration() throws IOException {
+        String actionsJson = "[{\"type\":\"pointer\",\"id\":\"finger1\","
+                + "\"parameters\":{\"pointerType\":\"touch\"},\"actions\":["
+                + "{\"type\":\"pointerMove\",\"duration\":0,\"x\":0,\"y\":0},"
+                + "{\"type\":\"pointerDown\",\"button\":0},"
+                + "{\"type\":\"pointerMove\",\"duration\":10,\"x\":100,\"y\":0},"
+                + "{\"type\":\"pointerUp\",\"button\":0}]}]";
+        Object actions = MAPPER.readValue(actionsJson, Object.class);
+        List<Float> moveXs = new ArrayList<>();
+        final float[] upX = new float[]{-1f};
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                if (action == MotionEvent.ACTION_MOVE) {
+                    moveXs.add(pointerCoords[0].x);
+                } else if (action == MotionEvent.ACTION_UP) {
+                    upX[0] = pointerCoords[0].x;
+                }
+                return true;
+            }
+        };
+
+        assertTrue(controller.performActions(0, actions));
+        assertTrue(moveXs.size() >= 2);
+        assertEquals(100f, moveXs.get(moveXs.size() - 1), 0.01f);
+        assertEquals(100f, upX[0], 0.01f);
     }
 }

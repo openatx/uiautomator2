@@ -722,64 +722,116 @@ def test_display_handle_relative_coordinates_use_target_size(d, fake):
     ]
 
 
+def _gesture_actions(display_size=(1080, 1920)):
+    w, h = display_size
+    return [
+        {
+            "type": "pointer",
+            "id": "finger1",
+            "parameters": {"pointerType": "touch"},
+            "actions": [
+                {"type": "pointerMove", "duration": 0, "x": int(w * 0.25), "y": int(h * 0.5)},
+                {"type": "pointerDown", "button": 0},
+                {"type": "pointerMove", "duration": 5, "x": int(w * 0.5), "y": int(h * 0.5)},
+                {"type": "pointerUp", "button": 0},
+            ],
+        },
+        {
+            "type": "pointer",
+            "id": "finger2",
+            "parameters": {"pointerType": "touch"},
+            "actions": [
+                {"type": "pointerMove", "duration": 0, "x": int(w * 0.75), "y": int(h * 0.5)},
+                {"type": "pointerDown", "button": 0},
+                {"type": "pointerMove", "duration": 5, "x": int(w * 0.5), "y": int(h * 0.5)},
+                {"type": "pointerUp", "button": 0},
+            ],
+        },
+    ]
+
+
 def test_multi_pointer_gesture_default_and_secondary_display(d, fake):
     gestures = [[(0.25, 0.5), (0.5, 0.5)], [(0.75, 0.5), (0.5, 0.5)]]
     assert d.touch.perform_actions(gestures) is True
-    assert fake.last_rpc("performMultiPointerGesture") == [[
-        [[270, 960], [540, 960]],
-        [[810, 960], [540, 960]],
-    ]]
+    assert fake.last_rpc("performActions") == [_gesture_actions()]
 
-    expected_secondary = [5, [
-        [[180, 640], [360, 640]],
-        [[540, 640], [360, 640]],
-    ]]
+    expected_secondary = [_gesture_actions((720, 1280)), 5]
     assert d.perform_multi_pointer_gesture(gestures, display_id=5) is True
-    assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
+    assert fake.last_rpc("performActions") == expected_secondary
 
     disp = d.display(5)
     assert disp.touch.perform_actions(gestures) is True
-    assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
+    assert fake.last_rpc("performActions") == expected_secondary
     assert disp.perform_multi_pointer_gesture(gestures) is True
-    assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
+    assert fake.last_rpc("performActions") == expected_secondary
 
 
-def test_multi_pointer_gesture_propagates_server_result(d, monkeypatch):
+def test_perform_actions_accepts_w3c_actions(d, fake):
+    actions = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 0.5, "y": 0.5},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pointerMove", "duration": 100, "x": 200, "y": 300},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    expected_actions = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 540, "y": 960},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pointerMove", "duration": 100, "x": 200, "y": 300},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    assert d.touch.perform_actions(actions) is True
+    assert fake.last_rpc("performActions") == [expected_actions]
+
+    assert d.touch.perform_actions({"actions": actions}) is True
+    assert fake.last_rpc("performActions") == [{"actions": expected_actions}]
+
+    disp = d.display(5)
+    expected_secondary = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 360, "y": 640},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pointerMove", "duration": 100, "x": 200, "y": 300},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    assert disp.touch.perform_actions(actions) is True
+    assert fake.last_rpc("performActions") == [expected_secondary, 5]
+
+
+def test_perform_actions_propagates_server_result(d, monkeypatch):
     class FailingRPC:
-        def performMultiPointerGesture(self, *args):
+        def performActions(self, *args):
             return False
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: FailingRPC()))
     assert d.touch.perform_actions([[(10, 20)], [(30, 40)]]) is False
 
 
-def test_interactive_pointer_rpc_raises_on_failure(d, monkeypatch):
+def test_touch_inject_raises_on_failure(d, monkeypatch):
     class FailingRPC:
         def injectInputEvent(self, *args):
-            return False
-
-        def pointerDown(self, *args):
-            return False
-
-        def pointerMove(self, *args):
-            return False
-
-        def pointerUp(self, *args):
             return False
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: FailingRPC()))
     with pytest.raises(RuntimeError, match="injectInputEvent"):
         d.touch.down(10, 20)
-    with pytest.raises(RuntimeError, match="pointerDown"):
-        d.touch.down(10, 20, pointer_id=0)
-    with pytest.raises(RuntimeError, match="pointerDown"):
-        d.touch.down(10, 20, pointer_id=1)
-    with pytest.raises(RuntimeError, match="pointerMove"):
-        d.touch.move(10, 20, pointer_id=1)
-    with pytest.raises(RuntimeError, match="pointerUp"):
-        d.touch.up(10, 20, pointer_id=1)
-    with pytest.raises(RuntimeError, match="pointerDown"):
-        d.display(5).touch.down(100, 200, pointer_id=1)
+    with pytest.raises(RuntimeError, match="injectInputEvent"):
+        d.touch.move(10, 20)
+    with pytest.raises(RuntimeError, match="injectInputEvent"):
+        d.touch.up(10, 20)
 
 
 def test_multi_touch_rpcs_hint_on_old_apk(d, monkeypatch):
@@ -790,10 +842,8 @@ def test_multi_touch_rpcs_hint_on_old_apk(d, monkeypatch):
             return call
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldApkRPC()))
-    with pytest.raises(RPCUnknownError, match="upgrade"):
+    with pytest.raises(RPCUnknownError, match="performActions is not supported"):
         d.touch.perform_actions([[(10, 20)], [(30, 40)]])
-    with pytest.raises(RPCUnknownError, match="pointerDown is not supported"):
-        d.touch.down(10, 20, pointer_id=1)
 
 
 @pytest.mark.parametrize("gestures", [
@@ -811,75 +861,34 @@ def test_multi_pointer_gesture_rejects_invalid_gestures(d, fake, gestures):
     assert fake.rpc_calls == before
 
 
+@pytest.mark.parametrize("actions", [
+    [{"type": "pointer"}],
+    [{"type": "pointer", "actions": ["pointerDown"]}],
+    {"actions": []},
+    {},
+])
+def test_perform_actions_rejects_invalid_w3c_actions(d, fake, actions):
+    before = list(fake.rpc_calls)
+    with pytest.raises(ValueError):
+        d.touch.perform_actions(actions)
+    assert fake.rpc_calls == before
+
+
 def test_multi_pointer_gesture_rejects_invalid_display_id(d, fake):
     with pytest.raises(ValueError, match="display_id"):
         d.touch.perform_actions([[(10, 20)], [(30, 40)]], display_id=-1)
+    with pytest.raises(ValueError, match="display_id"):
+        d.touch.perform_actions(_gesture_actions(), display_id=-1)
     assert fake.rpc_calls == []
 
 
-def test_interactive_pointer_ids_default_and_secondary_display(d, fake):
+def test_touch_down_move_up_stays_legacy_rpc(d, fake):
     d.touch.down(10, 20).move(15, 25).up(20, 30)
     assert fake.rpc_calls_of("injectInputEvent")[-3:] == [
         [0, 10, 20, 0],
         [2, 15, 25, 0],
         [1, 20, 30, 0],
     ]
-
-    before = len(fake.rpc_calls)
-    d.touch.down(10, 20, pointer_id=1)
-    d.touch.move(15, 25, pointer_id=1)
-    d.touch.up(20, 30, pointer_id=1)
-    assert fake.rpc_calls[before:] == [
-        ("pointerDown", [1, 10, 20]),
-        ("pointerMove", [1, 15, 25]),
-        ("pointerUp", [1, 20, 30]),
-    ]
-
-    disp = d.display(5)
-    disp.touch.down(0.5, 0.5, pointer_id=0)
-    assert fake.last_rpc("pointerDown") == [0, 360, 640, 5]
-    disp.touch.move(0.5, 0.75, pointer_id=0)
-    assert fake.last_rpc("pointerMove") == [0, 360, 960, 5]
-    disp.touch.up(0.5, 0.75, pointer_id=0)
-    assert fake.last_rpc("pointerUp") == [0, 360, 960, 5]
-
-    disp.touch.down(0.5, 0.5, pointer_id=2)
-    assert fake.last_rpc("pointerDown") == [2, 360, 640, 5]
-    disp.touch.move(0.5, 0.75, pointer_id=2)
-    assert fake.last_rpc("pointerMove") == [2, 360, 960, 5]
-    disp.touch.up(0.5, 0.75, pointer_id=2)
-    assert fake.last_rpc("pointerUp") == [2, 360, 960, 5]
-
-
-def test_interactive_pointer_zero_and_nonzero_mixed_order(d, fake):
-    before = len(fake.rpc_calls)
-    d.touch.down(10, 20, pointer_id=1)
-    d.touch.down(30, 40, pointer_id=0)
-    d.touch.move(35, 45, pointer_id=0)
-    d.touch.up(35, 45, pointer_id=0)
-    d.touch.down(30, 40, pointer_id=0)
-    d.touch.up(30, 40, pointer_id=0)
-    d.touch.up(10, 20, pointer_id=1)
-    assert fake.rpc_calls[before:] == [
-        ("pointerDown", [1, 10, 20]),
-        ("pointerDown", [0, 30, 40]),
-        ("pointerMove", [0, 35, 45]),
-        ("pointerUp", [0, 35, 45]),
-        ("pointerDown", [0, 30, 40]),
-        ("pointerUp", [0, 30, 40]),
-        ("pointerUp", [1, 10, 20]),
-    ]
-
-
-@pytest.mark.parametrize("bad_pointer_id", [-1, True, "1", 1.5])
-def test_interactive_touch_rejects_invalid_pointer_id(d, fake, bad_pointer_id):
-    with pytest.raises(ValueError, match="pointer_id"):
-        d.touch.down(10, 20, pointer_id=bad_pointer_id)
-    with pytest.raises(ValueError, match="pointer_id"):
-        d.touch.move(10, 20, pointer_id=bad_pointer_id)
-    with pytest.raises(ValueError, match="pointer_id"):
-        d.touch.up(10, 20, pointer_id=bad_pointer_id)
-    assert fake.rpc_calls == []
 
 
 def test_display_handle_hierarchy_selector_and_xpath(d, fake):
