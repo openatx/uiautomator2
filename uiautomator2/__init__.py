@@ -136,6 +136,40 @@ def _validate_display_id(display_id: int) -> int:
     return display_id
 
 
+def _validate_pointer_id(pointer_id: int) -> int:
+    if isinstance(pointer_id, bool) or not isinstance(pointer_id, int) or pointer_id < 0:
+        raise ValueError(f"pointer_id must be a non-negative integer, got {pointer_id!r}")
+    return pointer_id
+
+
+def _normalize_pointer_gestures(gestures) -> List[List[Tuple[Any, Any]]]:
+    if gestures is None:
+        raise ValueError("gestures must provide at least 2 pointers")
+    try:
+        pointers = list(gestures)
+    except TypeError:
+        raise ValueError("gestures must be a sequence of pointer trajectories")
+    if len(pointers) < 2:
+        raise ValueError("gestures must provide at least 2 pointers")
+    normalized: List[List[Tuple[Any, Any]]] = []
+    for pointer in pointers:
+        try:
+            points = list(pointer)
+        except TypeError:
+            raise ValueError("each pointer trajectory must be a sequence of (x, y) points")
+        if not points:
+            raise ValueError("each pointer trajectory needs at least one point")
+        path: List[Tuple[Any, Any]] = []
+        for point in points:
+            try:
+                x, y = point
+            except (TypeError, ValueError):
+                raise ValueError("each point must be an (x, y) pair")
+            path.append((x, y))
+        normalized.append(path)
+    return normalized
+
+
 def _validate_positive_int(value: Any, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{name} must be a positive integer, got {value!r}")
@@ -377,31 +411,74 @@ class _Device(_BaseClient):
 
         obj: "Device" = self
 
+        action_methods = {
+            ACTION_DOWN: "pointerDown",
+            ACTION_MOVE: "pointerMove",
+            ACTION_UP: "pointerUp",
+        }
+
         class _Touch(object):
-            def _inject(self, action: int, x, y, display_id: int):
+            def _inject(self, action: int, x, y, display_id: int, pointer_id: int = 0):
                 _validate_display_id(display_id)
+                _validate_pointer_id(pointer_id)
                 x, y = obj.pos_rel2abs(x, y, display_id)
-                if display_id == 0:
-                    obj.jsonrpc.injectInputEvent(action, x, y, 0)
+                if pointer_id == 0:
+                    if display_id == 0:
+                        obj.jsonrpc.injectInputEvent(action, x, y, 0)
+                    else:
+                        obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
                 else:
-                    obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
+                    rpc = getattr(obj.jsonrpc, action_methods[action])
+                    if display_id == 0:
+                        rpc(pointer_id, x, y)
+                    else:
+                        rpc(pointer_id, x, y, display_id)
                 return self
 
-            def down(self, x, y, display_id: int = 0):
-                return self._inject(ACTION_DOWN, x, y, display_id)
+            def down(self, x, y, display_id: int = 0, pointer_id: int = 0):
+                return self._inject(ACTION_DOWN, x, y, display_id, pointer_id)
 
-            def move(self, x, y, display_id: int = 0):
-                return self._inject(ACTION_MOVE, x, y, display_id)
+            def move(self, x, y, display_id: int = 0, pointer_id: int = 0):
+                return self._inject(ACTION_MOVE, x, y, display_id, pointer_id)
 
-            def up(self, x, y, display_id: int = 0):
+            def up(self, x, y, display_id: int = 0, pointer_id: int = 0):
                 """ ACTION_UP x, y """
-                return self._inject(ACTION_UP, x, y, display_id)
+                return self._inject(ACTION_UP, x, y, display_id, pointer_id)
+
+            def multi(self, gestures, display_id: int = 0):
+                """Perform a multi-pointer gesture on the target display."""
+                return obj.perform_multi_pointer_gesture(gestures, display_id=display_id)
 
             def sleep(self, seconds: float):
                 time.sleep(seconds)
                 return self
 
         return _Touch()
+
+    def perform_multi_pointer_gesture(self, gestures, display_id: int = 0) -> bool:
+        """Perform a multi-touch gesture on the target display.
+
+        Args:
+            gestures: at least two pointer trajectories, each a list of
+                ``(x, y)`` points. Coordinates below 1 are relative to the
+                target display size.
+            display_id: target display ID.
+
+        Returns:
+            The boolean result reported by the server.
+        """
+        _validate_display_id(display_id)
+        normalized = _normalize_pointer_gestures(gestures)
+        points = []
+        for trajectory in normalized:
+            path = []
+            for x, y in trajectory:
+                x, y = self.pos_rel2abs(x, y, display_id)
+                path.append([x, y])
+            points.append(path)
+        if display_id == 0:
+            return self.jsonrpc.performMultiPointerGesture(points)
+        return self.jsonrpc.performMultiPointerGesture(display_id, points)
 
     def click(self, x: Union[float, int], y: Union[float, int], display_id: int = 0):
         _validate_display_id(display_id)
@@ -1890,23 +1967,30 @@ class DisplayProxy:
         display_id = self.display_id
 
         class _Touch(object):
-            def down(self, x, y):
-                device.touch.down(x, y, display_id=display_id)
+            def down(self, x, y, pointer_id: int = 0):
+                device.touch.down(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 
-            def move(self, x, y):
-                device.touch.move(x, y, display_id=display_id)
+            def move(self, x, y, pointer_id: int = 0):
+                device.touch.move(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 
-            def up(self, x, y):
-                device.touch.up(x, y, display_id=display_id)
+            def up(self, x, y, pointer_id: int = 0):
+                device.touch.up(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
+
+            def multi(self, gestures):
+                return device.perform_multi_pointer_gesture(gestures, display_id=display_id)
 
             def sleep(self, seconds: float):
                 time.sleep(seconds)
                 return self
 
         return _Touch()
+
+    def perform_multi_pointer_gesture(self, gestures, display_id: Optional[int] = None) -> bool:
+        target = self.display_id if display_id is None else display_id
+        return self._device.perform_multi_pointer_gesture(gestures, display_id=target)
 
     def press(self, key: Union[int, str], meta=None):
         return self._device.press(key, meta=meta, display_id=self.display_id)

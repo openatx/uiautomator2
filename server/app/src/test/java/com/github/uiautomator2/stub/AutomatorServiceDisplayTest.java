@@ -99,6 +99,54 @@ public class AutomatorServiceDisplayTest {
         }
 
         @Override
+        public boolean performMultiPointerGesture(float[][][] points) {
+            calls.add("multi1:" + points.length);
+            return true;
+        }
+
+        @Override
+        public boolean performMultiPointerGesture(int displayId, float[][][] points) {
+            calls.add("multi2:" + displayId + ":" + points.length);
+            return true;
+        }
+
+        @Override
+        public boolean pointerDown(int pointerId, float x, float y) {
+            calls.add("pointerDown3:" + pointerId + "," + x + "," + y);
+            return true;
+        }
+
+        @Override
+        public boolean pointerDown(int pointerId, float x, float y, int displayId) {
+            calls.add("pointerDown4:" + pointerId + "," + x + "," + y + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean pointerMove(int pointerId, float x, float y) {
+            calls.add("pointerMove3:" + pointerId + "," + x + "," + y);
+            return true;
+        }
+
+        @Override
+        public boolean pointerMove(int pointerId, float x, float y, int displayId) {
+            calls.add("pointerMove4:" + pointerId + "," + x + "," + y + "," + displayId);
+            return true;
+        }
+
+        @Override
+        public boolean pointerUp(int pointerId, float x, float y) {
+            calls.add("pointerUp3:" + pointerId + "," + x + "," + y);
+            return true;
+        }
+
+        @Override
+        public boolean pointerUp(int pointerId, float x, float y, int displayId) {
+            calls.add("pointerUp4:" + pointerId + "," + x + "," + y + "," + displayId);
+            return true;
+        }
+
+        @Override
         public DisplayInfo[] getDisplays() {
             calls.add("getDisplays");
             return new DisplayInfo[0];
@@ -348,6 +396,18 @@ public class AutomatorServiceDisplayTest {
         assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0]").get("result").asBoolean());
         assertTrue(invokeJsonRpc(rpc, "injectInputEvent", "[0,10.5,20.5,0,2]").get("result").asBoolean());
 
+        assertTrue(invokeJsonRpc(rpc, "performMultiPointerGesture",
+                "[[[[10,20]],[[50,60]]]]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "performMultiPointerGesture",
+                "[2,[[[10,20]],[[50,60]]]]").get("result").asBoolean());
+
+        assertTrue(invokeJsonRpc(rpc, "pointerDown", "[1,10.5,20.5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pointerDown", "[1,10.5,20.5,2]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pointerMove", "[1,11.5,21.5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pointerMove", "[1,11.5,21.5,2]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pointerUp", "[1,12.5,22.5]").get("result").asBoolean());
+        assertTrue(invokeJsonRpc(rpc, "pointerUp", "[1,12.5,22.5,2]").get("result").asBoolean());
+
         assertEquals(Arrays.asList(
                 "click2:100,200",
                 "click3:100,200,500",
@@ -359,7 +419,15 @@ public class AutomatorServiceDisplayTest {
                 "swipePoints2:[10, 20, 30, 40],15",
                 "swipePoints3:[10, 20, 30, 40],15,2",
                 "inject4:0,10.5,20.5,0",
-                "inject5:0,10.5,20.5,0,2"
+                "inject5:0,10.5,20.5,0,2",
+                "multi1:2",
+                "multi2:2:2",
+                "pointerDown3:1,10.5,20.5",
+                "pointerDown4:1,10.5,20.5,2",
+                "pointerMove3:1,11.5,21.5",
+                "pointerMove4:1,11.5,21.5,2",
+                "pointerUp3:1,12.5,22.5",
+                "pointerUp4:1,12.5,22.5,2"
         ), service.calls);
     }
 
@@ -559,6 +627,100 @@ public class AutomatorServiceDisplayTest {
                 "obtain:" + MotionEvent.ACTION_UP + "@90.0,12.0+64",
                 "setDisplayId:3",
                 "inject"
+        ), events);
+    }
+
+    @Test
+    public void touchControllerMultiPointerGestureAppliesDisplayIdToEveryEvent() {
+        List<String> events = new ArrayList<>();
+        List<Integer> displayIds = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean applyDisplayId(MotionEvent event, int displayId) {
+                displayIds.add(displayId);
+                events.add("display:" + displayId);
+                return true;
+            }
+
+            @Override
+            boolean injectEventSync(android.view.InputEvent event) {
+                events.add("inject");
+                return true;
+            }
+        };
+        MotionEvent.PointerCoords a0 = new MotionEvent.PointerCoords();
+        a0.x = 10;
+        a0.y = 20;
+        MotionEvent.PointerCoords a1 = new MotionEvent.PointerCoords();
+        a1.x = 10;
+        a1.y = 30;
+        MotionEvent.PointerCoords a2 = new MotionEvent.PointerCoords();
+        a2.x = 10;
+        a2.y = 40;
+        MotionEvent.PointerCoords b0 = new MotionEvent.PointerCoords();
+        b0.x = 50;
+        b0.y = 20;
+        MotionEvent.PointerCoords b1 = new MotionEvent.PointerCoords();
+        b1.x = 50;
+        b1.y = 30;
+        MotionEvent.PointerCoords b2 = new MotionEvent.PointerCoords();
+        b2.x = 50;
+        b2.y = 40;
+
+        assertTrue(controller.performMultiPointerGesture(3,
+                new MotionEvent.PointerCoords[]{a0, a1, a2},
+                new MotionEvent.PointerCoords[]{b0, b1, b2}));
+        // DOWN, POINTER_DOWN, one MOVE, POINTER_UP, UP: each gets display 3.
+        assertEquals(5, events.size() / 2);
+        for (int i = 0; i < events.size(); i += 2) {
+            assertEquals("display:3", events.get(i));
+            assertEquals("inject", events.get(i + 1));
+        }
+
+        events.clear();
+        displayIds.clear();
+        assertFalse(controller.performMultiPointerGesture(-1,
+                new MotionEvent.PointerCoords[]{a0}, new MotionEvent.PointerCoords[]{b0}));
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
+    public void touchControllerInteractivePointersTrackIdsAndDisplay() {
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                StringBuilder ids = new StringBuilder();
+                for (int i = 0; i < pointerCount; i++) {
+                    if (i > 0) ids.append(",");
+                    ids.append(properties[i].id);
+                }
+                events.add(action + ":" + pointerCount + ":" + ids + "@" + displayId);
+                return true;
+            }
+        };
+
+        assertTrue(controller.pointerDown(0, 10, 20, 5));
+        assertTrue(controller.pointerDown(1, 30, 40, 5));
+        assertFalse(controller.pointerDown(2, 50, 60, 0));
+        assertTrue(controller.pointerMove(1, 35, 45, 5));
+        assertFalse(controller.pointerMove(9, 35, 45, 5));
+        assertTrue(controller.pointerUp(1, 35, 45, 5));
+        assertTrue(controller.pointerUp(0, 10, 20, 5));
+        assertFalse(controller.pointerMove(0, 10, 20, 5));
+
+        int pointerDown = MotionEvent.ACTION_POINTER_DOWN
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerUp = MotionEvent.ACTION_POINTER_UP
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        assertEquals(Arrays.asList(
+                MotionEvent.ACTION_DOWN + ":1:0@5",
+                pointerDown + ":2:0,1@5",
+                MotionEvent.ACTION_MOVE + ":2:0,1@5",
+                pointerUp + ":2:0,1@5",
+                MotionEvent.ACTION_UP + ":1:0@5"
         ), events);
     }
 }

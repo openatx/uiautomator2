@@ -114,6 +114,52 @@
       "example": [0, 1.0, 1.0, 0]
     },
     {
+      "name": "performMultiPointerGesture",
+      "category": "uidevice",
+      "description": "Perform a multi-pointer gesture on the default display or the specified display. Each pointer has its own list of [x, y] points.",
+      "params": [
+        { "name": "displayId", "type": "int" },
+        { "name": "points", "type": "float[][][]" }
+      ],
+      "example": [0, [[[100, 200], [100, 300], [100, 400]], [[300, 200], [300, 300], [300, 400]]]]
+    },
+    {
+      "name": "pointerDown",
+      "category": "uidevice",
+      "description": "Press down an additional touch pointer, starting a gesture if none is active.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0, 100.0, 200.0, 0]
+    },
+    {
+      "name": "pointerMove",
+      "category": "uidevice",
+      "description": "Move an active touch pointer.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0, 110.0, 210.0, 0]
+    },
+    {
+      "name": "pointerUp",
+      "category": "uidevice",
+      "description": "Lift an active touch pointer, ending the gesture when it was the last one.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [0, 110.0, 210.0, 0]
+    },
+    {
       "name": "dumpWindowHierarchy",
       "category": "uidevice",
       "description": "Helper method used for debugging to dump the current window's layout hierarchy.",

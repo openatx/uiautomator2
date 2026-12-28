@@ -343,6 +343,68 @@ public class AutomatorServiceImpl implements AutomatorService {
         return device.swipe(points, segmentSteps, displayId);
     }
 
+    @Override
+    public boolean performMultiPointerGesture(float[][][] points) {
+        return performMultiPointerGesture(Display.DEFAULT_DISPLAY, points);
+    }
+
+    @Override
+    public boolean performMultiPointerGesture(int displayId, float[][][] points) {
+        if (displayId < 0 || points == null || points.length < 2) {
+            return false;
+        }
+        MotionEvent.PointerCoords[][] touches = new MotionEvent.PointerCoords[points.length][];
+        for (int i = 0; i < points.length; i++) {
+            if (points[i] == null || points[i].length == 0) {
+                return false;
+            }
+            touches[i] = new MotionEvent.PointerCoords[points[i].length];
+            for (int j = 0; j < points[i].length; j++) {
+                float[] point = points[i][j];
+                if (point == null || point.length < 2) {
+                    return false;
+                }
+                MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+                coords.x = point[0];
+                coords.y = point[1];
+                coords.pressure = 1f;
+                coords.size = 1f;
+                touches[i][j] = coords;
+            }
+        }
+        return touchController.performMultiPointerGesture(displayId, touches);
+    }
+
+    @Override
+    public boolean pointerDown(int pointerId, float x, float y) {
+        return pointerDown(pointerId, x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean pointerDown(int pointerId, float x, float y, int displayId) {
+        return touchController.pointerDown(pointerId, x, y, displayId);
+    }
+
+    @Override
+    public boolean pointerMove(int pointerId, float x, float y) {
+        return pointerMove(pointerId, x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean pointerMove(int pointerId, float x, float y, int displayId) {
+        return touchController.pointerMove(pointerId, x, y, displayId);
+    }
+
+    @Override
+    public boolean pointerUp(int pointerId, float x, float y) {
+        return pointerUp(pointerId, x, y, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean pointerUp(int pointerId, float x, float y, int displayId) {
+        return touchController.pointerUp(pointerId, x, y, displayId);
+    }
+
     // Multi touch is a little complicated
     @Override
     public boolean injectInputEvent(int action, float x, float y, int metaState) {

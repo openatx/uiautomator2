@@ -212,6 +212,53 @@ public interface AutomatorService {
     boolean injectInputEvent(int action, float x, float y, int metaState, int displayId);
 
     /**
+     * Perform a multi-pointer gesture on the default display.
+     *
+     * @param points one trajectory per pointer, each a list of [x, y] points
+     * @return true if every injected event was accepted
+     */
+    boolean performMultiPointerGesture(float[][][] points);
+
+    /**
+     * Perform a multi-pointer gesture on the specified display.
+     *
+     * @param displayId target display ID
+     * @param points    one trajectory per pointer, each a list of [x, y] points
+     * @return true if every injected event was accepted
+     */
+    boolean performMultiPointerGesture(int displayId, float[][][] points);
+
+    /**
+     * Press an additional pointer down, starting a gesture when none is active.
+     */
+    boolean pointerDown(int pointerId, float x, float y);
+
+    /**
+     * Press an additional pointer down on the specified display.
+     */
+    boolean pointerDown(int pointerId, float x, float y, int displayId);
+
+    /**
+     * Move an active pointer.
+     */
+    boolean pointerMove(int pointerId, float x, float y);
+
+    /**
+     * Move an active pointer on the specified display.
+     */
+    boolean pointerMove(int pointerId, float x, float y, int displayId);
+
+    /**
+     * Lift an active pointer, ending the gesture when it was the last one.
+     */
+    boolean pointerUp(int pointerId, float x, float y);
+
+    /**
+     * Lift an active pointer on the specified display.
+     */
+    boolean pointerUp(int pointerId, float x, float y, int displayId);
+
+    /**
      * Helper method used for debugging to dump the current window's layout hierarchy.
      *
      * @param compressed use compressed layout hierarchy or not using setCompressedLayoutHeirarchy method. Ignore the parameter in case the API level lt 18.
