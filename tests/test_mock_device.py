@@ -412,15 +412,19 @@ def test_touch_move_rejection_stops_steps_but_allows_up(d, monkeypatch):
 
 @pytest.mark.parametrize("rejected", [0, 1, 2])
 def test_touch_rejection_invalidates_origin(d, monkeypatch, rejected):
+    actions = []
+
     def inject(method, params, timeout):
+        actions.append(params[0])
         return params[0] != rejected
 
     touch = d.touch.down(10, 20)
     monkeypatch.setattr(d, "jsonrpc_call", inject)
     event = {0: touch.down, 1: touch.up, 2: touch.move}[rejected]
     assert event(30, 40).ok is False
-    with pytest.raises(ValueError, match="down"):
-        d.touch.move(50, 60, steps=2)
+    result = d.touch.move(50, 60, steps=2)
+    assert result.ok is False
+    assert actions == [rejected]
 
 
 def test_touch_move_after_rejected_down_keeps_chain(d, monkeypatch):
@@ -476,6 +480,22 @@ def test_touch_rejection_is_scoped_to_display(d, monkeypatch):
         (0, 10, 20, 0, 5), (0, 20, 30, 0), (1, 30, 40, 0, 5),
         (2, 30, 40, 0), (2, 40, 50, 0), (1, 40, 50, 0),
     ]
+
+
+def test_touch_rejection_is_shared_across_handles(d, monkeypatch):
+    calls = []
+
+    def inject(method, params, timeout):
+        calls.append(params)
+        return len(calls) != 1
+
+    monkeypatch.setattr(d, "jsonrpc_call", inject)
+    assert d.display(5).touch.down(10, 20).ok is False
+    assert d.touch.ok is False
+    assert d.touch.move(30, 40, 5, steps=2).ok is False
+    assert d.display(5).touch.up(30, 40).ok is False
+    assert calls == [(0, 10, 20, 0, 5), (1, 30, 40, 0, 5)]
+    assert d.touch.down(10, 20, 5).ok is True
 
 
 @pytest.mark.parametrize("proxy", [True, False])

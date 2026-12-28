@@ -468,9 +468,9 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     `steps` 是包含终点在内的 MOVE 次数，默认为 1。分多步移动前需要先调用 `down`。
     两次 MOVE 之间会等待 `interval` 秒（默认 0.02，设为 0 可取消等待），
     每次事件本身还需要一次 RPC。若注入返回 `False`，客户端会停止本次移动的剩余步骤。
-    返回链的 `ok` 反映该链最近操作的屏幕是否注入成功。该屏幕的失败状态在
-    `up` 后保留，直到在同一屏幕上再次 `down`。请保留返回的链以检查结果，
-    每次访问 `d.touch` 都会创建新链。相对坐标范围为 [0, 1)，1 表示一个像素。
+    链的 `ok` 反映最近操作的屏幕是否注入成功。该屏幕的失败状态在 `up` 后保留，
+    直到在同一屏幕上再次 `down`，并在 `d.touch` 和 `d.display(n).touch` 之间共享。
+    每次访问都会创建新链。相对坐标范围为 [0, 1)，1 表示一个像素。
 
 Note: click, swipe, drag operations support percentage position values. Example:
 

@@ -371,6 +371,16 @@ class _Device(_BaseClient):
         # in pixels on the device so separate calls and display proxies agree.
         return {}
 
+    @cached_property
+    def _touch_rejected(self):
+        # Display IDs with a rejected injection since their last down().
+        return set()
+
+    @cached_property
+    def _touch_display_id(self):
+        # Most recently addressed display, shared across fresh touch chains.
+        return [0]
+
     @property
     def touch(self):
         """Inject single-pointer events on a display.
@@ -382,8 +392,10 @@ class _Device(_BaseClient):
             d.display(5).touch.down(.5, .8).move(.5, .2, steps=12).up(.5, .2)
 
         The chain's ``ok`` reports whether any injection was rejected on
-        the most recently addressed display since its last down(). Each
-        access to d.touch returns a fresh chain. RPC errors propagate.
+        the most recently addressed display since its last down(). Touch
+        state is shared per device and display across separate calls and
+        display proxies. Each access to d.touch returns a fresh chain.
+        RPC errors propagate.
         """
         ACTION_DOWN = 0
         ACTION_MOVE = 2
@@ -391,19 +403,17 @@ class _Device(_BaseClient):
 
         obj = self
         positions = self._touch_positions
+        rejected = self._touch_rejected
+        last_display = self._touch_display_id
 
         class _Touch:
-            def __init__(self):
-                self._display_id = 0
-                self._rejected = set()
-
             @property
             def ok(self):
-                return self._display_id not in self._rejected
+                return last_display[0] not in rejected
 
             def _inject(self, action: int, x, y, display_id: int):
                 # Invalidate the origin on UP, rejection or RPC failure.
-                self._display_id = display_id
+                last_display[0] = display_id
                 active = positions.pop(display_id, None) is not None
                 if display_id == 0:
                     result = obj.jsonrpc.injectInputEvent(action, x, y, 0)
@@ -411,7 +421,7 @@ class _Device(_BaseClient):
                     result = obj.jsonrpc.injectInputEvent(
                         action, x, y, 0, display_id)
                 if result is False:
-                    self._rejected.add(display_id)
+                    rejected.add(display_id)
                 elif (action == ACTION_DOWN
                       or (action == ACTION_MOVE and active)):
                     positions[display_id] = x, y
@@ -420,7 +430,7 @@ class _Device(_BaseClient):
             def down(self, x, y, display_id: int = 0):
                 _validate_display_id(display_id)
                 x, y = obj.pos_rel2abs(x, y, display_id)
-                self._rejected.discard(display_id)
+                rejected.discard(display_id)
                 self._inject(ACTION_DOWN, x, y, display_id)
                 return self
 
@@ -445,8 +455,8 @@ class _Device(_BaseClient):
                         "interval must be finite and non-negative")
                 if steps > 1 and display_id not in positions:
                     # A rejected down() must still let a chain reach up().
-                    if display_id in self._rejected:
-                        self._display_id = display_id
+                    if display_id in rejected:
+                        last_display[0] = display_id
                         return self
                     raise ValueError(
                         "move() with steps > 1 requires a successful "
@@ -1201,6 +1211,7 @@ class _Device(_BaseClient):
         released = self._display_rpc("releaseVirtualDisplay", display_id)
         if released:
             self._touch_positions.pop(display_id, None)
+            self._touch_rejected.discard(display_id)
         return released
 
     def _display_rpc(self, method: str, *params):
@@ -1967,11 +1978,12 @@ class DisplayProxy:
         """Inject touch events on this display, see ``Device.touch``."""
         touch = self._device.touch
         display_id = self.display_id
+        rejected = self._device._touch_rejected
 
         class _Touch:
             @property
             def ok(self):
-                return touch.ok
+                return display_id not in rejected
 
             def down(self, x, y):
                 touch.down(x, y, display_id=display_id)

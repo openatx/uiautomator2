@@ -479,10 +479,11 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     With multiple steps, call `down` first. The client sleeps for `interval`
     seconds between events (default 0.02, set to 0 for no delay). Each event
     also takes one RPC. If an injection returns `False`, the remaining steps
-    stop. The returned chain's `ok` reports success on the last display used.
-    A rejection persists through `up` until the next `down` on that display.
-    Keep the returned chain to check it. Each access to `d.touch` starts a
-    fresh chain. Relative coordinates are in [0, 1), so 1 means one pixel.
+    stop. The chain's `ok` reports success on the last display used. A
+    rejection persists through `up` until the next `down` on that display,
+    shared across `d.touch` and `d.display(n).touch` handles. Each access
+    starts a fresh chain. Relative coordinates are in [0, 1), so 1 means one
+    pixel.
 
 Note: click, swipe, drag operations support percentage position values. Example:
 
