@@ -428,11 +428,15 @@ class _Device(_BaseClient):
                     else:
                         obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
                 else:
-                    rpc = getattr(obj.jsonrpc, action_methods[action])
+                    rpc_name = action_methods[action]
                     if display_id == 0:
-                        rpc(pointer_id, x, y)
+                        ok = obj._display_rpc(rpc_name, pointer_id, x, y)
                     else:
-                        rpc(pointer_id, x, y, display_id)
+                        ok = obj._display_rpc(rpc_name, pointer_id, x, y, display_id)
+                    if not ok:
+                        raise RuntimeError(
+                            f"{rpc_name} failed for pointer_id {pointer_id} "
+                            f"on display {display_id}")
                 return self
 
             def down(self, x, y, display_id: int = 0, pointer_id: int = 0):
@@ -477,8 +481,8 @@ class _Device(_BaseClient):
                 path.append([x, y])
             points.append(path)
         if display_id == 0:
-            return self.jsonrpc.performMultiPointerGesture(points)
-        return self.jsonrpc.performMultiPointerGesture(display_id, points)
+            return self._display_rpc("performMultiPointerGesture", points)
+        return self._display_rpc("performMultiPointerGesture", display_id, points)
 
     def click(self, x: Union[float, int], y: Union[float, int], display_id: int = 0):
         _validate_display_id(display_id)

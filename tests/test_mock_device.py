@@ -753,6 +753,42 @@ def test_multi_pointer_gesture_propagates_server_result(d, monkeypatch):
     assert d.touch.multi([[(10, 20)], [(30, 40)]]) is False
 
 
+def test_interactive_pointer_rpc_raises_on_failure(d, monkeypatch):
+    class FailingRPC:
+        def pointerDown(self, *args):
+            return False
+
+        def pointerMove(self, *args):
+            return False
+
+        def pointerUp(self, *args):
+            return False
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: FailingRPC()))
+    with pytest.raises(RuntimeError, match="pointerDown"):
+        d.touch.down(10, 20, pointer_id=1)
+    with pytest.raises(RuntimeError, match="pointerMove"):
+        d.touch.move(10, 20, pointer_id=1)
+    with pytest.raises(RuntimeError, match="pointerUp"):
+        d.touch.up(10, 20, pointer_id=1)
+    with pytest.raises(RuntimeError, match="pointerDown"):
+        d.display(5).touch.down(100, 200, pointer_id=1)
+
+
+def test_multi_touch_rpcs_hint_on_old_apk(d, monkeypatch):
+    class OldApkRPC:
+        def __getattr__(self, name):
+            def call(*args):
+                raise RPCUnknownError("Unknown RPC error: -32601 Method not found")
+            return call
+
+    monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldApkRPC()))
+    with pytest.raises(RPCUnknownError, match="upgrade"):
+        d.touch.multi([[(10, 20)], [(30, 40)]])
+    with pytest.raises(RPCUnknownError, match="pointerDown is not supported"):
+        d.touch.down(10, 20, pointer_id=1)
+
+
 @pytest.mark.parametrize("gestures", [
     None,
     [],

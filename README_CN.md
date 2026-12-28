@@ -459,6 +459,27 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     d.touch.up(10, 10) # 模拟抬起
     ```
 
+* 多点触控（需要新版 u2.apk）
+
+    ```python
+    # 每根手指一条轨迹，同样支持百分比坐标
+    d.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                   [(0.6, 0.5), (0.7, 0.5)]])
+    d.perform_multi_pointer_gesture([[(100, 200), (100, 400)],
+                                     [(300, 200), (300, 400)]])
+
+    # 交互式逐指操作：通过 pointer_id 分别按下/移动/抬起
+    d.touch.down(100, 200, pointer_id=0)
+    d.touch.down(300, 200, pointer_id=1)
+    d.touch.move(100, 400, pointer_id=0)
+    d.touch.up(300, 200, pointer_id=1)
+    d.touch.up(100, 400, pointer_id=0)
+
+    # 虚拟屏可以直接传 display_id，或使用 display 句柄
+    d.display(5).touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                              [(0.6, 0.5), (0.7, 0.5)]])
+    ```
+
 Note: click, swipe, drag operations support percentage position values. Example:
 
 `d.long_click(0.5, 0.5)` means long click center of screen
@@ -539,7 +560,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     Android 10+ 可以在运行时创建虚拟屏。坐标手势可以直接传 `display_id`，
     也可以用 `d.display(id)` 得到一个默认指向该屏幕的句柄：相对坐标（0~1）
     会按目标屏幕尺寸换算，而不是物理屏。副屏的 hierarchy、selector、xpath
-    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。
+    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。多点触控
+    （`d.touch.multi`、`perform_multi_pointer_gesture`、`pointer_id`）同样需要
+    支持多指注入的新版 u2.apk。
 
     ```python
     # [{'id': 0, 'width': 1080, 'height': 2400},
@@ -552,6 +575,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen = d.display(5)
     screen.click(0.5, 0.5)
     screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    screen.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                        [(0.6, 0.5), (0.7, 0.5)]])  # 屏幕 5 上的多点触控
     xml = screen.dump_hierarchy()
     screen(text="登录").click()
     screen.xpath('//*[@text="登录"]').click()

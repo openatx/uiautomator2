@@ -226,7 +226,7 @@ public class TouchController {
         }
 
         // Move all pointers
-        for (int i = 1; i < maxSteps - 1; i++) {
+        for (int i = 1; i < maxSteps; i++) {
             // for each pointer
             for (int x = 0; x < touches.length; x++) {
                 // check if it has coordinates to move
@@ -245,8 +245,8 @@ public class TouchController {
         for (int x = 0; x < touches.length; x++)
             pointerCoords[x] = touches[x][touches[x].length - 1];
 
-        // touch up
-        for (int x = 1; x < touches.length; x++) {
+        // touch up in reverse order (last pointer down is first pointer up)
+        for (int x = touches.length - 1; x >= 1; x--) {
             ret &= injectPointerEvent(downTime, SystemClock.uptimeMillis(),
                     getPointerAction(MotionEvent.ACTION_POINTER_UP, x), x + 1, properties,
                     pointerCoords, displayId);

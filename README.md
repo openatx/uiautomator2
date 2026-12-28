@@ -469,6 +469,27 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     d.touch.up(10, 10) # Simulate release
     ```
 
+* Multi-touch (requires a new u2.apk)
+
+    ```python
+    # one trajectory per finger; supports percentage coordinates too
+    d.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                   [(0.6, 0.5), (0.7, 0.5)]])
+    d.perform_multi_pointer_gesture([[(100, 200), (100, 400)],
+                                     [(300, 200), (300, 400)]])
+
+    # interactive pointers: down/move/up each finger by pointer_id
+    d.touch.down(100, 200, pointer_id=0)
+    d.touch.down(300, 200, pointer_id=1)
+    d.touch.move(100, 400, pointer_id=0)
+    d.touch.up(300, 200, pointer_id=1)
+    d.touch.up(100, 400, pointer_id=0)
+
+    # on a virtual display pass display_id or use the display handle
+    d.display(5).touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                              [(0.6, 0.5), (0.7, 0.5)]])
+    ```
+
 Note: click, swipe, drag operations support percentage position values. Example:
 
 `d.long_click(0.5, 0.5)` means long click center of screen.
@@ -550,7 +571,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     display-scoped call default to that screen. Relative coordinates (0~1) are
     resolved against the target display, not the physical screen. Hierarchy,
     selector, xpath and key events on a secondary display need Android 11
-    (API 30) and a u2.apk with multi-display support.
+    (API 30) and a u2.apk with multi-display support. Multi-touch gestures
+    (`d.touch.multi`, `perform_multi_pointer_gesture`, `pointer_id`) also need
+    a u2.apk with multi-pointer support.
 
     ```python
     # [{'id': 0, 'width': 1080, 'height': 2400},
@@ -563,6 +586,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen = d.display(5)
     screen.click(0.5, 0.5)
     screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    screen.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+                        [(0.6, 0.5), (0.7, 0.5)]])  # multi-touch on display 5
     xml = screen.dump_hierarchy()
     screen(text="Login").click()
     screen.xpath('//*[@text="Login"]').click()

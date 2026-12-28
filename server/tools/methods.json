@@ -116,17 +116,37 @@
     {
       "name": "performMultiPointerGesture",
       "category": "uidevice",
-      "description": "Perform a multi-pointer gesture on the default display or the specified display. Each pointer has its own list of [x, y] points.",
+      "description": "Perform a multi-pointer gesture on the default display.",
+      "params": [
+        { "name": "points", "type": "float[][][]" }
+      ],
+      "example": [[[[100, 200], [100, 300]], [[300, 200], [300, 300]]]]
+    },
+    {
+      "name": "performMultiPointerGesture",
+      "category": "uidevice",
+      "description": "Perform a multi-pointer gesture on the specified display.",
       "params": [
         { "name": "displayId", "type": "int" },
         { "name": "points", "type": "float[][][]" }
       ],
-      "example": [0, [[[100, 200], [100, 300], [100, 400]], [[300, 200], [300, 300], [300, 400]]]]
+      "example": [0, [[[100, 200], [100, 300]], [[300, 200], [300, 300]]]]
     },
     {
       "name": "pointerDown",
       "category": "uidevice",
-      "description": "Press down an additional touch pointer, starting a gesture if none is active.",
+      "description": "Press an additional pointer down, starting a gesture when none is active.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" }
+      ],
+      "example": [0, 100.0, 200.0]
+    },
+    {
+      "name": "pointerDown",
+      "category": "uidevice",
+      "description": "Press an additional pointer down on the specified display.",
       "params": [
         { "name": "pointerId", "type": "int" },
         { "name": "x", "type": "float" },
@@ -138,7 +158,18 @@
     {
       "name": "pointerMove",
       "category": "uidevice",
-      "description": "Move an active touch pointer.",
+      "description": "Move an active pointer.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" }
+      ],
+      "example": [0, 110.0, 210.0]
+    },
+    {
+      "name": "pointerMove",
+      "category": "uidevice",
+      "description": "Move an active pointer on the specified display.",
       "params": [
         { "name": "pointerId", "type": "int" },
         { "name": "x", "type": "float" },
@@ -150,7 +181,18 @@
     {
       "name": "pointerUp",
       "category": "uidevice",
-      "description": "Lift an active touch pointer, ending the gesture when it was the last one.",
+      "description": "Lift an active pointer, ending the gesture when it was the last one.",
+      "params": [
+        { "name": "pointerId", "type": "int" },
+        { "name": "x", "type": "float" },
+        { "name": "y", "type": "float" }
+      ],
+      "example": [0, 110.0, 210.0]
+    },
+    {
+      "name": "pointerUp",
+      "category": "uidevice",
+      "description": "Lift an active pointer on the specified display.",
       "params": [
         { "name": "pointerId", "type": "int" },
         { "name": "x", "type": "float" },

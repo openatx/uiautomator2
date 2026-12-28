@@ -670,8 +670,8 @@ public class AutomatorServiceDisplayTest {
         assertTrue(controller.performMultiPointerGesture(3,
                 new MotionEvent.PointerCoords[]{a0, a1, a2},
                 new MotionEvent.PointerCoords[]{b0, b1, b2}));
-        // DOWN, POINTER_DOWN, one MOVE, POINTER_UP, UP: each gets display 3.
-        assertEquals(5, events.size() / 2);
+        // DOWN, POINTER_DOWN, two MOVEs (including the final point), POINTER_UP, UP.
+        assertEquals(6, events.size() / 2);
         for (int i = 0; i < events.size(); i += 2) {
             assertEquals("display:3", events.get(i));
             assertEquals("inject", events.get(i + 1));
@@ -721,6 +721,54 @@ public class AutomatorServiceDisplayTest {
                 MotionEvent.ACTION_MOVE + ":2:0,1@5",
                 pointerUp + ":2:0,1@5",
                 MotionEvent.ACTION_UP + ":1:0@5"
+        ), events);
+    }
+
+    @Test
+    public void touchControllerThreePointerGestureUsesConsistentPointerSet() {
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                StringBuilder ids = new StringBuilder();
+                for (int i = 0; i < pointerCount; i++) {
+                    if (i > 0) ids.append(",");
+                    ids.append(properties[i].id);
+                }
+                events.add(action + ":" + pointerCount + ":" + ids + "@" + displayId);
+                return true;
+            }
+        };
+        MotionEvent.PointerCoords[][] touches = new MotionEvent.PointerCoords[3][2];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 2; j++) {
+                MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+                coords.x = 10 * i + j;
+                coords.y = 20 + j;
+                touches[i][j] = coords;
+            }
+        }
+
+        assertTrue(controller.performMultiPointerGesture(0, touches));
+
+        int pointerDown1 = MotionEvent.ACTION_POINTER_DOWN
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerDown2 = MotionEvent.ACTION_POINTER_DOWN
+                | (2 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerUp1 = MotionEvent.ACTION_POINTER_UP
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerUp2 = MotionEvent.ACTION_POINTER_UP
+                | (2 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        assertEquals(Arrays.asList(
+                MotionEvent.ACTION_DOWN + ":1:0@0",
+                pointerDown1 + ":2:0,1@0",
+                pointerDown2 + ":3:0,1,2@0",
+                MotionEvent.ACTION_MOVE + ":3:0,1,2@0",
+                pointerUp2 + ":3:0,1,2@0",
+                pointerUp1 + ":2:0,1@0",
+                MotionEvent.ACTION_UP + ":1:0@0"
         ), events);
     }
 }
