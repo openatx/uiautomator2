@@ -535,7 +535,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     ```
 
     窗口按从上到下的层级顺序输出，每个窗口的根节点带有 `window-type`
-    （`AccessibilityWindowInfo.TYPE_*`：1 应用，2 输入法，3 系统）和 `window-layer` 属性。
+    （`AccessibilityWindowInfo.TYPE_*` 的值，例如 1 应用，2 输入法，3 系统）和
+    `window-layer` 属性（值越大，窗口越靠上）。
 
 * 多屏 / 虚拟屏（VirtualDisplay）
 

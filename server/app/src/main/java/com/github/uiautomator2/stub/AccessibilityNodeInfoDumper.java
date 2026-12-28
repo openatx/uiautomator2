@@ -103,7 +103,7 @@ class AccessibilityNodeInfoDumper {
     static AccessibilityNodeInfo[] getWindowRoots(UiDevice device, boolean rootInActive) {
         device.waitForIdle();
 
-        Set<AccessibilityNodeInfo> roots = new LinkedHashSet<>();
+        List<AccessibilityNodeInfo> windowRoots = new ArrayList<>();
 //        UiAutomation uiAutomation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         UiAutomation uiAutomation = UiDevice.getInstance(InstrumentShellWrapper.getInstance()).getUiAutomation();
 
@@ -115,17 +115,15 @@ class AccessibilityNodeInfoDumper {
                     Log.w(TAG, "Skipping null root node for window: " + window);
                     continue;
                 }
-                roots.add(root);
+                windowRoots.add(root);
             }
         }
         // Ensure the active window root is included.
         AccessibilityNodeInfo activeRoot = uiAutomation.getRootInActiveWindow();
-        if (activeRoot != null) {
-            roots.add(activeRoot);
-        } else {
+        if (activeRoot == null) {
             Log.w(TAG, "Active window root not found.");
         }
-        return roots.toArray(new AccessibilityNodeInfo[0]);
+        return HierarchyWindows.roots(windowRoots, activeRoot).toArray(new AccessibilityNodeInfo[0]);
     }
 
     static AccessibilityNodeInfo[] getWindowRoots(UiDevice device, boolean rootInActive,
@@ -183,8 +181,7 @@ class AccessibilityNodeInfoDumper {
             int width, int height, int maxDepth, AccessibilityWindowInfo window) throws IOException {
         serializer.startTag("", "node");
         if (window != null) {
-            serializer.attribute("", "window-type", Integer.toString(window.getType()));
-            serializer.attribute("", "window-layer", Integer.toString(window.getLayer()));
+            HierarchyWindows.writeAttributes(serializer, window.getType(), window.getLayer());
         }
         if (!nafExcludedClass(node) && !nafCheck(node))
             serializer.attribute("", "NAF", Boolean.toString(true));
