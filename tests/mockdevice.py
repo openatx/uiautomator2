@@ -463,10 +463,7 @@ class MockAdbDevice(AdbDevice):
         with self._lock:
             if isinstance(selector, str):
                 node = self._ui_objects.get(selector)
-                for display_id in self.screens:
-                    if any(node is n for n in self.nodes(display_id)):
-                        return [node]
-                return []
+                return [node] if any(node is n for n in self.nodes()) else []
             display_id = int(selector.get("displayId", 0))
             found = [node for node in self.nodes(display_id)
                      if _matches(node, selector)]
@@ -941,6 +938,9 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
         return True
     if method in ("childByText", "childByDescription", "childByInstance"):
         parent, selector, value = params[:3]
+        # UiCollection searches the default hierarchy even for a scoped parent.
+        if isinstance(parent, dict):
+            parent = dict(parent, displayId=0)
         base = _require(device, parent)
         children = [child for child in base.get("children", []) if _matches(child, selector)]
         if method == "childByInstance":

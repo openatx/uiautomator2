@@ -197,6 +197,7 @@ def test_rpc_child_handle_coordinate_operations(d, fake, lookup, argument, expec
         assert fake.last_rpc("swipe") == [cx, cy, cx, ly, 15]
     elif operation == "screenshot":
         assert child.screenshot().size == (rx - lx, ry - ly)
+        assert fake.last_rpc("takeScreenshot") == [1, 80]
     elif operation == "gesture":
         child.gesture((0.5, 0.5), (0.6, 0.6), (0.4, 0.4), (0.3, 0.3), steps=20)
         assert fake.last_rpc("gesture") == [
@@ -218,6 +219,7 @@ def test_child_handle_rejects_secondary_display_before_rpc(d, fake, lookup, argu
     for parent, options in [
         (d(text="Secondary", displayId=5), {}),
         (d.display(5)(text="Secondary"), {}),
+        (d.display(5)(resourceId="android:id/content", displayId=0), {}),
         (d(resourceId="android:id/content"), {"displayId": 5}),
     ]:
         with pytest.raises(NotImplementedError, match="default display"):
@@ -225,18 +227,18 @@ def test_child_handle_rejects_secondary_display_before_rpc(d, fake, lookup, argu
     assert not fake.rpc_calls_of(rpc)
 
 
-def test_mock_rpc_handle_resolves_on_its_own_screen(d):
+def test_mock_child_rpc_uses_default_hierarchy(d):
     parent = d(resourceId="android:id/content", displayId=5)
-    handle = d.jsonrpc.childByText(parent.selector, {}, "Secondary")
+    handle = d.jsonrpc.childByText(parent.selector, {}, "Settings")
     assert d.jsonrpc.exist(handle)
-    assert d.jsonrpc.objInfo(handle)["text"] == "Secondary"
+    assert d.jsonrpc.objInfo(handle)["text"] == "Settings"
 
 
 def test_child_handle_drag_destination_uses_default_display(d, fake):
     parent = d.display(0)(resourceId="android:id/content")
     child = parent.child_by_text("Settings", className="android.widget.TextView")
     child.drag_to(text="Settings", timeout=0, duration=0.01)
-    assert fake.last_rpc("dragTo")[1]["displayId"] == 0
+    assert "displayId" not in fake.last_rpc("dragTo")[1]
 
 
 def test_exists_timeout_sends_milliseconds(d, fake):

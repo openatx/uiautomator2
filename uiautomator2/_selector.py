@@ -246,9 +246,10 @@ class UiObject(object):
 
     @property
     def _display_id(self):
-        # Legacy childBy* handles are bound to the server's default display.
+        # Legacy childBy* handles are bound to the default display. Keep it
+        # implicit for older servers and the normal screenshot RPC.
         if isinstance(self.selector, str):
-            return 0
+            return None
         return self.selector.get("displayId")
 
     def _session_call(self, name, *args, **kwargs):
@@ -546,7 +547,8 @@ class UiObject(object):
 
     def _check_child_display(self, kwargs):
         # Reject the lookup before it can scroll or act on the wrong display.
-        if self._display_id or kwargs.get("displayId"):
+        scope = getattr(self.session, "display_id", None)
+        if self._display_id or kwargs.get("displayId") or (isinstance(scope, int) and scope != 0):
             raise NotImplementedError("child_by_* only supports the default display")
 
     def child_by_text(self, txt, **kwargs):
