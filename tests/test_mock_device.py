@@ -724,7 +724,7 @@ def test_display_handle_relative_coordinates_use_target_size(d, fake):
 
 def test_multi_pointer_gesture_default_and_secondary_display(d, fake):
     gestures = [[(0.25, 0.5), (0.5, 0.5)], [(0.75, 0.5), (0.5, 0.5)]]
-    assert d.touch.multi(gestures) is True
+    assert d.touch.perform_actions(gestures) is True
     assert fake.last_rpc("performMultiPointerGesture") == [[
         [[270, 960], [540, 960]],
         [[810, 960], [540, 960]],
@@ -738,7 +738,7 @@ def test_multi_pointer_gesture_default_and_secondary_display(d, fake):
     assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
 
     disp = d.display(5)
-    assert disp.touch.multi(gestures) is True
+    assert disp.touch.perform_actions(gestures) is True
     assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
     assert disp.perform_multi_pointer_gesture(gestures) is True
     assert fake.last_rpc("performMultiPointerGesture") == expected_secondary
@@ -750,7 +750,7 @@ def test_multi_pointer_gesture_propagates_server_result(d, monkeypatch):
             return False
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: FailingRPC()))
-    assert d.touch.multi([[(10, 20)], [(30, 40)]]) is False
+    assert d.touch.perform_actions([[(10, 20)], [(30, 40)]]) is False
 
 
 def test_interactive_pointer_rpc_raises_on_failure(d, monkeypatch):
@@ -791,7 +791,7 @@ def test_multi_touch_rpcs_hint_on_old_apk(d, monkeypatch):
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: OldApkRPC()))
     with pytest.raises(RPCUnknownError, match="upgrade"):
-        d.touch.multi([[(10, 20)], [(30, 40)]])
+        d.touch.perform_actions([[(10, 20)], [(30, 40)]])
     with pytest.raises(RPCUnknownError, match="pointerDown is not supported"):
         d.touch.down(10, 20, pointer_id=1)
 
@@ -807,13 +807,13 @@ def test_multi_touch_rpcs_hint_on_old_apk(d, monkeypatch):
 def test_multi_pointer_gesture_rejects_invalid_gestures(d, fake, gestures):
     before = list(fake.rpc_calls)
     with pytest.raises(ValueError):
-        d.touch.multi(gestures)
+        d.touch.perform_actions(gestures)
     assert fake.rpc_calls == before
 
 
 def test_multi_pointer_gesture_rejects_invalid_display_id(d, fake):
     with pytest.raises(ValueError, match="display_id"):
-        d.touch.multi([[(10, 20)], [(30, 40)]], display_id=-1)
+        d.touch.perform_actions([[(10, 20)], [(30, 40)]], display_id=-1)
     assert fake.rpc_calls == []
 
 

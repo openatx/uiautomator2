@@ -473,7 +473,7 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
 
     ```python
     # one trajectory per finger; supports percentage coordinates too
-    d.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+    d.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
                    [(0.6, 0.5), (0.7, 0.5)]])
     d.perform_multi_pointer_gesture([[(100, 200), (100, 400)],
                                      [(300, 200), (300, 400)]])
@@ -486,7 +486,7 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     d.touch.up(100, 400, pointer_id=0)
 
     # on a virtual display pass display_id or use the display handle
-    d.display(5).touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+    d.display(5).touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
                               [(0.6, 0.5), (0.7, 0.5)]])
     ```
 
@@ -572,7 +572,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     resolved against the target display, not the physical screen. Hierarchy,
     selector, xpath and key events on a secondary display need Android 11
     (API 30) and a u2.apk with multi-display support. Multi-touch gestures
-    (`d.touch.multi`, `perform_multi_pointer_gesture`, `pointer_id`) also need
+    (`d.touch.perform_actions`, `perform_multi_pointer_gesture`, `pointer_id`) also need
     a u2.apk with multi-pointer support.
 
     ```python
@@ -586,7 +586,7 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen = d.display(5)
     screen.click(0.5, 0.5)
     screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
-    screen.touch.multi([[(0.4, 0.5), (0.3, 0.5)],
+    screen.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
                         [(0.6, 0.5), (0.7, 0.5)]])  # multi-touch on display 5
     xml = screen.dump_hierarchy()
     screen(text="Login").click()

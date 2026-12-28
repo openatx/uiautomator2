@@ -404,6 +404,7 @@ class _Device(_BaseClient):
         touch.down(x, y)
         touch.move(x, y)
         touch.up(x, y)
+        touch.perform_actions(gestures)
         """
         ACTION_DOWN = 0
         ACTION_MOVE = 2
@@ -455,7 +456,7 @@ class _Device(_BaseClient):
                 """ ACTION_UP x, y """
                 return self._inject(ACTION_UP, x, y, display_id, pointer_id)
 
-            def multi(self, gestures, display_id: int = 0):
+            def perform_actions(self, gestures, display_id: int = 0):
                 """Perform a multi-pointer gesture on the target display."""
                 return obj.perform_multi_pointer_gesture(gestures, display_id=display_id)
 
@@ -1989,7 +1990,7 @@ class DisplayProxy:
                 device.touch.up(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 
-            def multi(self, gestures):
+            def perform_actions(self, gestures):
                 return device.perform_multi_pointer_gesture(gestures, display_id=display_id)
 
             def sleep(self, seconds: float):
