@@ -247,6 +247,15 @@ def test_xpath_element_center_offset(offset, expected):
     assert el.center(offset=offset) == expected
 
 
+def test_xpath_preserves_negative_window_bounds():
+    source = PageSource.parse('<display><window bounds="[-20,-10][100,50]" /></display>')
+    window = source.find_elements("//window")[0]
+
+    assert window.bounds == (-20, -10, 100, 50)
+    assert window.rect == (-20, -10, 120, 60)
+    assert window.center() == (40, 20)
+
+
 def test_xpath_element_center_truncates_fractional_pixels():
     source = PageSource.parse('<hierarchy><node class="TextView" bounds="[11,23][112,74]" /></hierarchy>')
     el = source.find_elements("//TextView")[0]

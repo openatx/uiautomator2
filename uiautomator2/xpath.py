@@ -697,7 +697,7 @@ class XMLElement(object):
         bounds = self.elem.attrib.get("bounds")
         if not bounds:
             return (0, 0, 0, 0)
-        lx, ly, rx, ry = map(int, re.findall(r"\d+", bounds))
+        lx, ly, rx, ry = map(int, re.findall(r"-?\d+", bounds))
         return (lx, ly, rx, ry)
 
     @property

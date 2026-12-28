@@ -19,7 +19,7 @@ from uiautomator2.core import DEFAULT_SERVER_PORT as DEFAULT_DEVICE_PORT
 
 logger = logging.getLogger(__name__)
 
-_BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+_BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
 
 def _bounds_area(bounds_str: str) -> int:
