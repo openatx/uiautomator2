@@ -755,6 +755,9 @@ def test_multi_pointer_gesture_propagates_server_result(d, monkeypatch):
 
 def test_interactive_pointer_rpc_raises_on_failure(d, monkeypatch):
     class FailingRPC:
+        def injectInputEvent(self, *args):
+            return False
+
         def pointerDown(self, *args):
             return False
 
@@ -765,6 +768,10 @@ def test_interactive_pointer_rpc_raises_on_failure(d, monkeypatch):
             return False
 
     monkeypatch.setattr(u2._Device, "jsonrpc", property(lambda self: FailingRPC()))
+    with pytest.raises(RuntimeError, match="injectInputEvent"):
+        d.touch.down(10, 20)
+    with pytest.raises(RuntimeError, match="pointerDown"):
+        d.touch.down(10, 20, pointer_id=0)
     with pytest.raises(RuntimeError, match="pointerDown"):
         d.touch.down(10, 20, pointer_id=1)
     with pytest.raises(RuntimeError, match="pointerMove"):
@@ -829,6 +836,13 @@ def test_interactive_pointer_ids_default_and_secondary_display(d, fake):
     ]
 
     disp = d.display(5)
+    disp.touch.down(0.5, 0.5, pointer_id=0)
+    assert fake.last_rpc("pointerDown") == [0, 360, 640, 5]
+    disp.touch.move(0.5, 0.75, pointer_id=0)
+    assert fake.last_rpc("pointerMove") == [0, 360, 960, 5]
+    disp.touch.up(0.5, 0.75, pointer_id=0)
+    assert fake.last_rpc("pointerUp") == [0, 360, 960, 5]
+
     disp.touch.down(0.5, 0.5, pointer_id=2)
     assert fake.last_rpc("pointerDown") == [2, 360, 640, 5]
     disp.touch.move(0.5, 0.75, pointer_id=2)
@@ -837,7 +851,27 @@ def test_interactive_pointer_ids_default_and_secondary_display(d, fake):
     assert fake.last_rpc("pointerUp") == [2, 360, 960, 5]
 
 
-@pytest.mark.parametrize("bad_pointer_id", [-1, None, True, "1", 1.5])
+def test_interactive_pointer_zero_and_nonzero_mixed_order(d, fake):
+    before = len(fake.rpc_calls)
+    d.touch.down(10, 20, pointer_id=1)
+    d.touch.down(30, 40, pointer_id=0)
+    d.touch.move(35, 45, pointer_id=0)
+    d.touch.up(35, 45, pointer_id=0)
+    d.touch.down(30, 40, pointer_id=0)
+    d.touch.up(30, 40, pointer_id=0)
+    d.touch.up(10, 20, pointer_id=1)
+    assert fake.rpc_calls[before:] == [
+        ("pointerDown", [1, 10, 20]),
+        ("pointerDown", [0, 30, 40]),
+        ("pointerMove", [0, 35, 45]),
+        ("pointerUp", [0, 35, 45]),
+        ("pointerDown", [0, 30, 40]),
+        ("pointerUp", [0, 30, 40]),
+        ("pointerUp", [1, 10, 20]),
+    ]
+
+
+@pytest.mark.parametrize("bad_pointer_id", [-1, True, "1", 1.5])
 def test_interactive_touch_rejects_invalid_pointer_id(d, fake, bad_pointer_id):
     with pytest.raises(ValueError, match="pointer_id"):
         d.touch.down(10, 20, pointer_id=bad_pointer_id)

@@ -55,9 +55,17 @@ public class TouchController {
         return touchDown(x, y, Display.DEFAULT_DISPLAY);
     }
 
-    public boolean touchDown(float x, float y, int displayId) {
+    public synchronized boolean touchDown(float x, float y, int displayId) {
         if (DEBUG) {
             Log.d(LOG_TAG, "touchDown (" + x + ", " + y + ") displayId=" + displayId);
+        }
+        if (!mActivePointers.isEmpty() && !mActivePointers.containsKey(0)) {
+            // Another finger is already down: pointer 0 becomes an additional
+            // pointer instead of resetting the active gesture.
+            return pointerDown(0, x, y, displayId);
+        }
+        if (mActivePointers.size() > 1) {
+            return false;
         }
         mDownTime = SystemClock.uptimeMillis();
         mActiveDisplayId = displayId;
@@ -75,11 +83,14 @@ public class TouchController {
         return touchUp(x, y, Display.DEFAULT_DISPLAY);
     }
 
-    public boolean touchUp(float x, float y, int displayId) {
+    public synchronized boolean touchUp(float x, float y, int displayId) {
         if (DEBUG) {
             Log.d(LOG_TAG, "touchUp (" + x + ", " + y + ") displayId=" + displayId);
         }
         final long eventTime = SystemClock.uptimeMillis();
+        if (!mActivePointers.isEmpty() && displayId != mActiveDisplayId) {
+            return false;
+        }
         if (!mActivePointers.isEmpty() && !mActivePointers.containsKey(0)) {
             return false;
         }
@@ -103,11 +114,14 @@ public class TouchController {
         return touchMove(x, y, Display.DEFAULT_DISPLAY);
     }
 
-    public boolean touchMove(float x, float y, int displayId) {
+    public synchronized boolean touchMove(float x, float y, int displayId) {
         if (DEBUG) {
             Log.d(LOG_TAG, "touchMove (" + x + ", " + y + ") displayId=" + displayId);
         }
         final long eventTime = SystemClock.uptimeMillis();
+        if (!mActivePointers.isEmpty() && displayId != mActiveDisplayId) {
+            return false;
+        }
         if (!mActivePointers.isEmpty() && !mActivePointers.containsKey(0)) {
             return false;
         }
@@ -263,7 +277,7 @@ public class TouchController {
      * add or remove fingers during a gesture. All events share the same
      * displayId / focus-isolation path as the single-finger API.
      */
-    public boolean pointerDown(int pointerId, float x, float y, int displayId) {
+    public synchronized boolean pointerDown(int pointerId, float x, float y, int displayId) {
         if (displayId < 0 || pointerId < 0) {
             return false;
         }
@@ -294,7 +308,7 @@ public class TouchController {
         return ret;
     }
 
-    public boolean pointerMove(int pointerId, float x, float y, int displayId) {
+    public synchronized boolean pointerMove(int pointerId, float x, float y, int displayId) {
         if (displayId < 0 || pointerId < 0 || displayId != mActiveDisplayId) {
             return false;
         }
@@ -307,7 +321,7 @@ public class TouchController {
         return injectActivePointers(MotionEvent.ACTION_MOVE, displayId);
     }
 
-    public boolean pointerUp(int pointerId, float x, float y, int displayId) {
+    public synchronized boolean pointerUp(int pointerId, float x, float y, int displayId) {
         if (displayId < 0 || pointerId < 0 || displayId != mActiveDisplayId) {
             return false;
         }

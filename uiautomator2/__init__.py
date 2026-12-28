@@ -418,15 +418,21 @@ class _Device(_BaseClient):
         }
 
         class _Touch(object):
-            def _inject(self, action: int, x, y, display_id: int, pointer_id: int = 0):
+            def _inject(self, action: int, x, y, display_id: int,
+                        pointer_id: Optional[int] = None):
                 _validate_display_id(display_id)
-                _validate_pointer_id(pointer_id)
+                if pointer_id is not None:
+                    _validate_pointer_id(pointer_id)
                 x, y = obj.pos_rel2abs(x, y, display_id)
-                if pointer_id == 0:
+                if pointer_id is None:
                     if display_id == 0:
-                        obj.jsonrpc.injectInputEvent(action, x, y, 0)
+                        ok = obj.jsonrpc.injectInputEvent(action, x, y, 0)
                     else:
-                        obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
+                        ok = obj.jsonrpc.injectInputEvent(action, x, y, 0, display_id)
+                    if not ok:
+                        raise RuntimeError(
+                            f"injectInputEvent failed for action {action} "
+                            f"on display {display_id}")
                 else:
                     rpc_name = action_methods[action]
                     if display_id == 0:
@@ -439,13 +445,13 @@ class _Device(_BaseClient):
                             f"on display {display_id}")
                 return self
 
-            def down(self, x, y, display_id: int = 0, pointer_id: int = 0):
+            def down(self, x, y, display_id: int = 0, pointer_id: Optional[int] = None):
                 return self._inject(ACTION_DOWN, x, y, display_id, pointer_id)
 
-            def move(self, x, y, display_id: int = 0, pointer_id: int = 0):
+            def move(self, x, y, display_id: int = 0, pointer_id: Optional[int] = None):
                 return self._inject(ACTION_MOVE, x, y, display_id, pointer_id)
 
-            def up(self, x, y, display_id: int = 0, pointer_id: int = 0):
+            def up(self, x, y, display_id: int = 0, pointer_id: Optional[int] = None):
                 """ ACTION_UP x, y """
                 return self._inject(ACTION_UP, x, y, display_id, pointer_id)
 
@@ -1971,15 +1977,15 @@ class DisplayProxy:
         display_id = self.display_id
 
         class _Touch(object):
-            def down(self, x, y, pointer_id: int = 0):
+            def down(self, x, y, pointer_id: Optional[int] = None):
                 device.touch.down(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 
-            def move(self, x, y, pointer_id: int = 0):
+            def move(self, x, y, pointer_id: Optional[int] = None):
                 device.touch.move(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 
-            def up(self, x, y, pointer_id: int = 0):
+            def up(self, x, y, pointer_id: Optional[int] = None):
                 device.touch.up(x, y, display_id=display_id, pointer_id=pointer_id)
                 return self
 

@@ -771,4 +771,49 @@ public class AutomatorServiceDisplayTest {
                 MotionEvent.ACTION_UP + ":1:0@0"
         ), events);
     }
+
+    @Test
+    public void touchControllerTouchDownAddsPointerZeroToActiveGesture() {
+        List<String> events = new ArrayList<>();
+        TouchController controller = new TouchController(null) {
+            @Override
+            boolean injectPointerEvent(long downTime, long eventTime, int action, int pointerCount,
+                                       MotionEvent.PointerProperties[] properties,
+                                       MotionEvent.PointerCoords[] pointerCoords, int displayId) {
+                StringBuilder ids = new StringBuilder();
+                for (int i = 0; i < pointerCount; i++) {
+                    if (i > 0) ids.append(",");
+                    ids.append(properties[i].id);
+                }
+                events.add(action + ":" + pointerCount + ":" + ids + "@" + displayId);
+                return true;
+            }
+        };
+        int pointerDown1 = MotionEvent.ACTION_POINTER_DOWN
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int pointerUp1 = MotionEvent.ACTION_POINTER_UP
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+
+        assertTrue(controller.pointerDown(1, 30, 40, 5));
+        assertTrue(controller.touchDown(10, 20, 5));
+        // A touch gesture already running on display 5 must ignore another display.
+        assertFalse(controller.touchMove(15, 25, 0));
+        assertTrue(controller.touchMove(15, 25, 5));
+        assertFalse(controller.touchUp(20, 30, 4));
+        assertTrue(controller.touchUp(20, 30, 5));
+        // Pointer 0 can be pressed again while pointer 1 is still active.
+        assertTrue(controller.touchDown(40, 50, 5));
+        assertTrue(controller.touchUp(40, 50, 5));
+        assertTrue(controller.pointerUp(1, 30, 40, 5));
+
+        assertEquals(Arrays.asList(
+                MotionEvent.ACTION_DOWN + ":1:1@5",
+                pointerDown1 + ":2:1,0@5",
+                MotionEvent.ACTION_MOVE + ":2:1,0@5",
+                pointerUp1 + ":2:1,0@5",
+                pointerDown1 + ":2:1,0@5",
+                pointerUp1 + ":2:1,0@5",
+                MotionEvent.ACTION_UP + ":1:1@5"
+        ), events);
+    }
 }
