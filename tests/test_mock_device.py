@@ -209,6 +209,36 @@ def test_rpc_child_handle_coordinate_operations(d, fake, lookup, argument, expec
         assert fake.last_rpc("dragTo") == [child.selector, 540, 960, 2]
 
 
+@pytest.mark.parametrize("lookup,argument,rpc", [
+    ("child_by_text", "Settings", "childByText"),
+    ("child_by_description", "pinch image", "childByDescription"),
+    ("child_by_instance", 0, "childByInstance"),
+])
+def test_child_handle_rejects_secondary_display_before_rpc(d, fake, lookup, argument, rpc):
+    for parent, options in [
+        (d(text="Secondary", displayId=5), {}),
+        (d.display(5)(text="Secondary"), {}),
+        (d(resourceId="android:id/content"), {"displayId": 5}),
+    ]:
+        with pytest.raises(NotImplementedError, match="default display"):
+            getattr(parent, lookup)(argument, **options)
+    assert not fake.rpc_calls_of(rpc)
+
+
+def test_mock_rpc_handle_resolves_on_its_own_screen(d):
+    parent = d(resourceId="android:id/content", displayId=5)
+    handle = d.jsonrpc.childByText(parent.selector, {}, "Secondary")
+    assert d.jsonrpc.exist(handle)
+    assert d.jsonrpc.objInfo(handle)["text"] == "Secondary"
+
+
+def test_child_handle_drag_destination_uses_default_display(d, fake):
+    parent = d.display(0)(resourceId="android:id/content")
+    child = parent.child_by_text("Settings", className="android.widget.TextView")
+    child.drag_to(text="Settings", timeout=0, duration=0.01)
+    assert fake.last_rpc("dragTo")[1]["displayId"] == 0
+
+
 def test_exists_timeout_sends_milliseconds(d, fake):
     started = time.monotonic()
     assert d(text="Missing").exists(timeout=0.1) is False

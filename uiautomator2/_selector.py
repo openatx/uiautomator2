@@ -246,10 +246,9 @@ class UiObject(object):
 
     @property
     def _display_id(self):
-        # child_by_xxx returns a legacy server-held object ID, not a Selector.
-        # It has no display metadata; preserve the session's default display.
+        # Legacy childBy* handles are bound to the server's default display.
         if isinstance(self.selector, str):
-            return None
+            return 0
         return self.selector.get("displayId")
 
     def _session_call(self, name, *args, **kwargs):
@@ -545,7 +544,13 @@ class UiObject(object):
         obj._exists_override = False
         return obj
 
+    def _check_child_display(self, kwargs):
+        # Reject the lookup before it can scroll or act on the wrong display.
+        if self._display_id or kwargs.get("displayId"):
+            raise NotImplementedError("child_by_* only supports the default display")
+
     def child_by_text(self, txt, **kwargs):
+        self._check_child_display(kwargs)
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
             try:
@@ -562,6 +567,7 @@ class UiObject(object):
         return UiObject(self.session, name)
 
     def child_by_description(self, txt, **kwargs):
+        self._check_child_display(kwargs)
         # need test
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
@@ -579,6 +585,7 @@ class UiObject(object):
         return UiObject(self.session, name)
 
     def child_by_instance(self, inst, **kwargs):
+        self._check_child_display(kwargs)
         # need test
         return UiObject(
             self.session,

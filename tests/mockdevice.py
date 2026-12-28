@@ -463,7 +463,10 @@ class MockAdbDevice(AdbDevice):
         with self._lock:
             if isinstance(selector, str):
                 node = self._ui_objects.get(selector)
-                return [node] if any(node is n for n in self.nodes()) else []
+                for display_id in self.screens:
+                    if any(node is n for n in self.nodes(display_id)):
+                        return [node]
+                return []
             display_id = int(selector.get("displayId", 0))
             found = [node for node in self.nodes(display_id)
                      if _matches(node, selector)]
