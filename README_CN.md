@@ -144,6 +144,10 @@ d = u2.connect(dev)
 `/data/local/tmp/u2.apk/u2.apk`，并报 `Push not complete, expect pushed ...`。
 现在推送前如果发现该路径是目录，会先删除它。
 
+如果设备仍然拒绝推送（`adbutils.AdbError: FAIL`），uiautomator2 会删除目标文件
+并重试一次；默认路径始终不可写时，本次连接会自动回退到
+`/data/local/tmp/u2dir/u2.apk`。显式设置的 `U2_APK_PATH` 不会被覆盖。
+
 如果设备上的风控软件会扫描 `/data/local/tmp`，或者该目录不可写，可以通过
 环境变量 `U2_APK_PATH` 指定新的 apk 位置。整个值就是 apk 文件本身，父目录
 不存在时会自动创建：
