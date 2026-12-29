@@ -171,6 +171,76 @@ def test_child_by_text_scroll_search_missing_exists_is_false(d):
     assert parent.child_by_text("Settings", allow_scroll_search=True).exists
 
 
+@pytest.mark.parametrize("lookup,argument,expected_bounds", [
+    ("child_by_text", "Settings", (80, 300, 1000, 420)),
+    ("child_by_description", "pinch image", (100, 1300, 500, 1500)),
+    ("child_by_instance", 0, (80, 300, 1000, 420)),
+])
+@pytest.mark.parametrize("operation", ["click", "long_click", "swipe", "screenshot", "gesture", "drag_to"])
+def test_rpc_child_handle_coordinate_operations(d, fake, lookup, argument, expected_bounds, operation):
+    # Unlike regular selectors, the server returns an opaque string handle.
+    child = getattr(d(resourceId="android:id/content"), lookup)(
+        argument, className="android.widget.TextView")
+    assert isinstance(child.selector, str)
+    assert child.exists
+    assert child.bounds() == expected_bounds
+    lx, ly, rx, ry = expected_bounds
+    cx, cy = (lx + rx) / 2, (ly + ry) / 2
+    if operation == "click":
+        child.click(timeout=0)
+        assert fake.last_rpc("click") == [cx, cy]
+    elif operation == "long_click":
+        child.long_click(duration=0.4, timeout=0)
+        assert fake.last_rpc("click") == [cx, cy, 400]
+    elif operation == "swipe":
+        child.swipe("up", steps=15)
+        assert fake.last_rpc("swipe") == [cx, cy, cx, ly, 15]
+    elif operation == "screenshot":
+        assert child.screenshot().size == (rx - lx, ry - ly)
+        assert fake.last_rpc("takeScreenshot") == [1, 80]
+    elif operation == "gesture":
+        child.gesture((0.5, 0.5), (0.6, 0.6), (0.4, 0.4), (0.3, 0.3), steps=20)
+        assert fake.last_rpc("gesture") == [
+            child.selector,
+            {"x": 540, "y": 960}, {"x": 648, "y": 1152},
+            {"x": 432, "y": 768}, {"x": 324, "y": 576}, 20,
+        ]
+    else:
+        child.drag_to(0.5, 0.5, timeout=0, duration=0.01)
+        assert fake.last_rpc("dragTo") == [child.selector, 540, 960, 2]
+
+
+@pytest.mark.parametrize("lookup,argument,rpc", [
+    ("child_by_text", "Settings", "childByText"),
+    ("child_by_description", "pinch image", "childByDescription"),
+    ("child_by_instance", 0, "childByInstance"),
+])
+def test_child_handle_rejects_secondary_display_before_rpc(d, fake, lookup, argument, rpc):
+    for parent, options in [
+        (d(text="Secondary", displayId=5), {}),
+        (d.display(5)(text="Secondary"), {}),
+        (d.display(5)(resourceId="android:id/content", displayId=0), {}),
+        (d(resourceId="android:id/content"), {"displayId": 5}),
+    ]:
+        with pytest.raises(NotImplementedError, match="default display"):
+            getattr(parent, lookup)(argument, **options)
+    assert not fake.rpc_calls_of(rpc)
+
+
+def test_mock_child_rpc_uses_default_hierarchy(d):
+    parent = d(resourceId="android:id/content", displayId=5)
+    handle = d.jsonrpc.childByText(parent.selector, {}, "Settings")
+    assert d.jsonrpc.exist(handle)
+    assert d.jsonrpc.objInfo(handle)["text"] == "Settings"
+
+
+def test_child_handle_drag_destination_uses_default_display(d, fake):
+    parent = d.display(0)(resourceId="android:id/content")
+    child = parent.child_by_text("Settings", className="android.widget.TextView")
+    child.drag_to(text="Settings", timeout=0, duration=0.01)
+    assert "displayId" not in fake.last_rpc("dragTo")[1]
+
+
 def test_exists_timeout_sends_milliseconds(d, fake):
     started = time.monotonic()
     assert d(text="Missing").exists(timeout=0.1) is False

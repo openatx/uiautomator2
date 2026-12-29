@@ -246,6 +246,10 @@ class UiObject(object):
 
     @property
     def _display_id(self):
+        # Legacy childBy* handles are bound to the default display. Keep it
+        # implicit for older servers and the normal screenshot RPC.
+        if isinstance(self.selector, str):
+            return None
         return self.selector.get("displayId")
 
     def _session_call(self, name, *args, **kwargs):
@@ -541,7 +545,14 @@ class UiObject(object):
         obj._exists_override = False
         return obj
 
+    def _check_child_display(self, kwargs):
+        # Reject the lookup before it can scroll or act on the wrong display.
+        scope = getattr(self.session, "display_id", None)
+        if self._display_id or kwargs.get("displayId") or (isinstance(scope, int) and scope != 0):
+            raise NotImplementedError("child_by_* only supports the default display")
+
     def child_by_text(self, txt, **kwargs):
+        self._check_child_display(kwargs)
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
             try:
@@ -558,6 +569,7 @@ class UiObject(object):
         return UiObject(self.session, name)
 
     def child_by_description(self, txt, **kwargs):
+        self._check_child_display(kwargs)
         # need test
         if "allow_scroll_search" in kwargs:
             allow_scroll_search = kwargs.pop("allow_scroll_search")
@@ -575,6 +587,7 @@ class UiObject(object):
         return UiObject(self.session, name)
 
     def child_by_instance(self, inst, **kwargs):
+        self._check_child_display(kwargs)
         # need test
         return UiObject(
             self.session,
