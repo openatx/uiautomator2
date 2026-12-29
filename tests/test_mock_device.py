@@ -740,7 +740,7 @@ def test_toast(d, fake):
 
 
 def test_toast_show_not_supported(d, fake):
-    # u2.apk no longer exposes the makeToast RPC (#1293)
+    # u2.apk no longer exposes the makeToast RPC
     with pytest.raises(NotImplementedError, match="u2.apk no longer"):
         d.toast.show("x")
     with pytest.raises(NotImplementedError, match="u2.apk no longer"):
