@@ -34,8 +34,10 @@ from uiautomator2.utils import deprecated, image_convert, list2cmdline
 from uiautomator2.watcher import WatchContext, Watcher
 
 _TOAST_SHOW_UNSUPPORTED = (
-    "Showing a toast is not supported: u2.apk no longer provides the makeToast "
-    "RPC. Use d.toast.get_message() to read toasts shown by other apps.")
+    "toast.show() was removed in uiautomator2 3.x (see docs/2to3.md): u2.apk "
+    "no longer provides the makeToast RPC. Use d.last_toast to read the last "
+    "toast shown on the device.")
+
 WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
 # Display IME policy values, mirrors of WindowManager's DISPLAY_IME_POLICY_*:
 # the RPCs pass them through to the platform, so the numbers are part of the
