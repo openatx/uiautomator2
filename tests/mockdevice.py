@@ -917,9 +917,6 @@ def _handle_rpc(device: MockAdbDevice, method: str, params: Any) -> Any:
         return True
     if method == "getLastTraversedText":
         return device.last_traversed_text
-    if method == "makeToast":
-        device.last_toast = params[0]
-        return True
     if method == "getLastToast":
         return device.last_toast
     if method == "setClipboard":

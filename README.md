@@ -1144,7 +1144,7 @@ print(d.current_ime()) # Get current IME ID (package/class)
 last_toast_message = d.toast.get_message(wait_timeout=5, default=None) # Get last toast message text within 5s
 print(last_toast_message)
 d.toast.reset() # Clear last toast message cache
-# d.toast.show("Hello", duration=3) # Show a toast (requires special permissions)
+# Note: d.toast.show() is not supported anymore, u2.apk no longer provides it
 ```
 
 ### WatchContext (Deprecated)
