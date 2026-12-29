@@ -1,5 +1,11 @@
 <a name=""></a>
 
+## 0.5.11
+
+* `dumpWindowHierarchy` lists windows topmost first instead of in random order,
+  and every window root carries `window-type` (`AccessibilityWindowInfo.TYPE_*`)
+  and `window-layer`
+
 ## 0.5.8
 
 * `createVirtualDisplay` jsonrpc method: create a virtual display from the
