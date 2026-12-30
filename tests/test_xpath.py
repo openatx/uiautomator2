@@ -84,6 +84,26 @@ def test_xpath_selector():
     assert xp2.match() is None
 
 
+def test_xpath_child_distinguishes_direct_children_from_descendants():
+    device = Mock()
+    device.dump_hierarchy.return_value = """
+    <hierarchy>
+      <node class="android.widget.ListView" resource-id="android:id/list">
+        <node class="android.widget.TextView" text="direct" />
+        <node class="android.widget.LinearLayout" text="row">
+          <node class="android.widget.TextView" text="nested" />
+        </node>
+      </node>
+      <node class="android.widget.TextView" text="outside" />
+    </hierarchy>
+    """
+    parent = XPathEntry(device)("@android:id/list")
+
+    assert [el.text for el in parent.child("/*").all()] == ["direct", "row"]
+    assert [el.text for el in parent.child("/android.widget.TextView").all()] == ["direct"]
+    assert [el.text for el in parent.child("//android.widget.TextView").all()] == ["direct", "nested"]
+
+
 def test_xpath_with_instance():
     # issue: https://github.com/openatx/uiautomator2/issues/941
     el = x('(//TextView)[2]').get(0)

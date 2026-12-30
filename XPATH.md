@@ -61,10 +61,9 @@ def main():
     d.xpath('//*[@text="Private FM"]').parent() # Position to the parent element
     d.xpath('//*[@text="Private FM"]').parent("@android:list") # Position to the nearest ancestor that meets the condition, None if no ancestor does
 
-    # When using child, it is not recommended to use multiple condition XPath because it can be confusing
+    # Click the first TextView that is a direct child of the list
     d.xpath('@android:id/list').child('/android.widget.TextView').click()
-    # Equivalent to the following
-    # d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').click()
+    # Equivalent to d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').click()
 ```
 
 > For convenience, the following code does not include `import` and `main`. It is assumed that the variable `d` exists.
@@ -113,10 +112,18 @@ for el in d.xpath('//android.widget.EditText').all():
     el.click() # Click operation
     print(el.elem) # Output the Node parsed by lxml
     print(el.text)
+```
 
-# Child operation
-d.xpath('@android:id/list').child('/android.widget.TextView').click()
-# Equivalent to d.xpath('//*[@resource-id="android:id/list"]/android.widget.TextView').all()
+### Direct children and descendants
+
+`d(className="android.widget.ListView").child(text="Bluetooth")` can match elements several levels deep.
+In XPath, `/` selects direct children and `//` searches descendants at any depth.
+
+```python
+parent = d.xpath('@android:id/list')
+children = parent.child('/*').all()  # All direct children
+direct = parent.child('/android.widget.TextView').all()  # Only direct TextView children
+descendants = parent.child('//android.widget.TextView').all()  # Includes nested TextViews
 ```
 
 ### Advanced Search Syntax
