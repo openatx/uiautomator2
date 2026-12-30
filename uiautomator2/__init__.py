@@ -138,6 +138,82 @@ def _validate_display_id(display_id: int) -> int:
     return display_id
 
 
+def _normalize_pointer_gestures(gestures) -> List[List[Tuple[Any, Any]]]:
+    if gestures is None:
+        raise ValueError("gestures must provide at least 2 pointers")
+    try:
+        pointers = list(gestures)
+    except TypeError:
+        raise ValueError("gestures must be a sequence of pointer trajectories")
+    if len(pointers) < 2:
+        raise ValueError("gestures must provide at least 2 pointers")
+    normalized: List[List[Tuple[Any, Any]]] = []
+    for pointer in pointers:
+        try:
+            points = list(pointer)
+        except TypeError:
+            raise ValueError("each pointer trajectory must be a sequence of (x, y) points")
+        if not points:
+            raise ValueError("each pointer trajectory needs at least one point")
+        path: List[Tuple[Any, Any]] = []
+        for point in points:
+            try:
+                x, y = point
+            except (TypeError, ValueError):
+                raise ValueError("each point must be an (x, y) pair")
+            path.append((x, y))
+        normalized.append(path)
+    return normalized
+
+
+def _gestures_to_w3c_actions(normalized: List[List[Tuple[Any, Any]]]):
+    max_steps = max(len(path) for path in normalized)
+    sources = []
+    for index, path in enumerate(normalized):
+        steps = [
+            {"type": "pointerMove", "duration": 0,
+             "x": path[0][0], "y": path[0][1]},
+            {"type": "pointerDown", "button": 0},
+        ]
+        for step_index in range(1, max_steps):
+            if step_index < len(path):
+                x, y = path[step_index]
+                steps.append({"type": "pointerMove", "duration": 5,
+                              "x": x, "y": y})
+            else:
+                steps.append({"type": "pause", "duration": 5})
+        steps.append({"type": "pointerUp", "button": 0})
+        sources.append({
+            "type": "pointer",
+            "id": "finger%d" % (index + 1),
+            "parameters": {"pointerType": "touch"},
+            "actions": steps,
+        })
+    return sources
+
+
+def _normalize_w3c_sources(sources):
+    if not isinstance(sources, (list, tuple)):
+        raise ValueError("actions must be a list of W3C action sources")
+    if not sources:
+        raise ValueError("actions must not be empty")
+    normalized = []
+    for source in sources:
+        if not isinstance(source, dict):
+            raise ValueError("each W3C action source must be a dict")
+        if not isinstance(source.get("actions"), (list, tuple)):
+            raise ValueError("each W3C action source needs an actions list")
+        steps = []
+        for step in source["actions"]:
+            if not isinstance(step, dict):
+                raise ValueError("each W3C action must be a dict")
+            steps.append(dict(step))
+        item = dict(source)
+        item["actions"] = steps
+        normalized.append(item)
+    return normalized
+
+
 def _validate_positive_int(value: Any, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{name} must be a positive integer, got {value!r}")
@@ -396,6 +472,8 @@ class _Device(_BaseClient):
         state is shared per device and display across separate calls and
         display proxies. Each access to d.touch returns a fresh chain.
         RPC errors propagate.
+
+        Multi-touch gestures are available through ``perform_actions``.
         """
         ACTION_DOWN = 0
         ACTION_MOVE = 2
@@ -482,11 +560,88 @@ class _Device(_BaseClient):
                 self._inject(ACTION_UP, x, y, display_id)
                 return self
 
+            def perform_actions(self, actions, display_id: int = 0):
+                """Perform W3C WebDriver actions on the target display."""
+                return obj.perform_actions(actions, display_id=display_id)
+
             def sleep(self, seconds: float):
                 time.sleep(seconds)
                 return self
 
         return _Touch()
+
+    def _prepare_actions(self, actions, display_id: int):
+        if isinstance(actions, dict):
+            if "actions" not in actions:
+                raise ValueError("actions object must contain an actions key")
+            sources = _normalize_w3c_sources(actions["actions"])
+            body = dict(actions)
+            body["actions"] = [
+                self._convert_action_source(source, display_id)
+                for source in sources
+            ]
+            return body
+        try:
+            items = list(actions)
+        except TypeError:
+            raise ValueError("actions must be a W3C actions list or gesture trajectories")
+        if not items:
+            raise ValueError("actions must not be empty")
+        if isinstance(items[0], dict):
+            sources = _normalize_w3c_sources(items)
+        else:
+            normalized = _normalize_pointer_gestures(items)
+            sources = _gestures_to_w3c_actions(normalized)
+        return [
+            self._convert_action_source(source, display_id)
+            for source in sources
+        ]
+
+    def _convert_action_source(self, source, display_id: int):
+        steps = []
+        for step in source["actions"]:
+            item = dict(step)
+            if item.get("type") == "pointerMove" and "x" in item and "y" in item:
+                x, y = self.pos_rel2abs(item["x"], item["y"], display_id)
+                item["x"] = x
+                item["y"] = y
+            steps.append(item)
+        converted = dict(source)
+        converted["actions"] = steps
+        return converted
+
+    def perform_actions(self, actions, display_id: int = 0) -> bool:
+        """Perform W3C WebDriver pointer actions on the target display.
+
+        The W3C WebDriver actions format is the same action sequence accepted
+        by WebDriverAgent's ``POST /actions`` endpoint: each pointer source has
+        ``type="pointer"``, an ``id`` and an ``actions`` list containing
+        ``pointerMove``, ``pointerDown``, ``pointerUp`` or ``pause`` items.
+        A dict with an ``actions`` key, or the convenience trajectory format
+        ``list[list[(x, y)]]``, is accepted as well.
+
+        Args:
+            actions: W3C actions array, {"actions": [...]} object, or pointer
+                trajectories. Coordinates below 1 are relative to the target
+                display size.
+            display_id: target display ID.
+
+        Returns:
+            The boolean result reported by the server.
+        """
+        _validate_display_id(display_id)
+        prepared = self._prepare_actions(actions, display_id)
+        if display_id == 0:
+            return self._display_rpc("performActions", prepared)
+        return self._display_rpc("performActions", prepared, display_id)
+
+    def perform_multi_pointer_gesture(self, gestures, display_id: int = 0) -> bool:
+        """Perform a multi-touch gesture on the target display.
+
+        Convenience wrapper around :meth:`perform_actions` accepting one
+        trajectory per pointer: ``list[list[(x, y)]]``.
+        """
+        return self.perform_actions(gestures, display_id=display_id)
 
     def click(self, x: Union[float, int], y: Union[float, int], display_id: int = 0):
         _validate_display_id(display_id)
@@ -2000,11 +2155,22 @@ class DisplayProxy:
                 touch.up(x, y, display_id=display_id)
                 return self
 
+            def perform_actions(self, actions):
+                return touch.perform_actions(actions, display_id=display_id)
+
             def sleep(self, seconds: float):
                 touch.sleep(seconds)
                 return self
 
         return _Touch()
+
+    def perform_actions(self, actions, display_id: Optional[int] = None) -> bool:
+        target = self.display_id if display_id is None else display_id
+        return self._device.perform_actions(actions, display_id=target)
+
+    def perform_multi_pointer_gesture(self, gestures, display_id: Optional[int] = None) -> bool:
+        target = self.display_id if display_id is None else display_id
+        return self._device.perform_multi_pointer_gesture(gestures, display_id=target)
 
     def press(self, key: Union[int, str], meta=None):
         return self._device.press(key, meta=meta, display_id=self.display_id)

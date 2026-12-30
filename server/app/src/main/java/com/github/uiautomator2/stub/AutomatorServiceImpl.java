@@ -343,6 +343,16 @@ public class AutomatorServiceImpl implements AutomatorService {
         return device.swipe(points, segmentSteps, displayId);
     }
 
+    @Override
+    public boolean performActions(Object actions) {
+        return performActions(actions, Display.DEFAULT_DISPLAY);
+    }
+
+    @Override
+    public boolean performActions(Object actions, int displayId) {
+        return touchController.performActions(displayId, actions);
+    }
+
     // Multi touch is a little complicated
     @Override
     public boolean injectInputEvent(int action, float x, float y, int metaState) {

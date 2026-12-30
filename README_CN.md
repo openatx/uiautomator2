@@ -476,6 +476,37 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     直到在同一屏幕上再次 `down`，并在 `d.touch` 和 `d.display(n).touch` 之间共享。
     每次访问都会创建新链。相对坐标范围为 [0, 1)，1 表示一个像素。
 
+* 多点触控 / W3C actions（需要新版 u2.apk）
+
+    `perform_actions` 执行 W3C WebDriver 动作序列，与 WebDriverAgent 的
+    `POST /actions` 接口中的 `actions` 格式一致。每个 pointer 源对应一根手指；
+    小于 1 的坐标按目标屏幕尺寸的百分比换算。
+
+    ```python
+    actions = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 0.4, "y": 0.5},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pause", "duration": 100},
+            {"type": "pointerMove", "duration": 100, "x": 0.3, "y": 0.5},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    d.touch.perform_actions(actions)
+    d.touch.perform_actions({"actions": actions})
+
+    # 双指缩放也可以直接写成每根手指一条轨迹
+    d.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
+                             [(0.6, 0.5), (0.7, 0.5)]])
+
+    # 虚拟屏可以直接传 display_id，或使用 display 句柄
+    d.perform_actions(actions, display_id=5)
+    d.display(5).touch.perform_actions(actions)
+    ```
+
 Note: click, swipe, drag operations support percentage position values. Example:
 
 `d.long_click(0.5, 0.5)` means long click center of screen
@@ -560,7 +591,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     Android 10+ 可以在运行时创建虚拟屏。坐标手势可以直接传 `display_id`，
     也可以用 `d.display(id)` 得到一个默认指向该屏幕的句柄：相对坐标（0~1）
     会按目标屏幕尺寸换算，而不是物理屏。副屏的 hierarchy、selector、xpath
-    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。
+    和按键需要 Android 11（API 30）以及支持多屏的新版 u2.apk。多点触控
+    （`d.touch.perform_actions`，W3C `/actions` 格式）同样需要支持多指注入的
+    新版 u2.apk。
 
     ```python
     # [{'id': 0, 'width': 1080, 'height': 2400},
@@ -573,6 +606,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen = d.display(5)
     screen.click(0.5, 0.5)
     screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    screen.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
+                        [(0.6, 0.5), (0.7, 0.5)]])  # 屏幕 5 上的多点触控
     xml = screen.dump_hierarchy()
     screen(text="登录").click()
     screen.xpath('//*[@text="登录"]').click()

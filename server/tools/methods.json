@@ -114,6 +114,25 @@
       "example": [0, 1.0, 1.0, 0]
     },
     {
+      "name": "performActions",
+      "category": "uidevice",
+      "description": "Perform W3C WebDriver pointer actions on the default display.",
+      "params": [
+        { "name": "actions", "type": "Object" }
+      ],
+      "example": [[{"type": "pointer", "id": "finger1", "parameters": {"pointerType": "touch"}, "actions": [{"type": "pointerMove", "duration": 0, "x": 100, "y": 200}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]]
+    },
+    {
+      "name": "performActions",
+      "category": "uidevice",
+      "description": "Perform W3C WebDriver pointer actions on the specified display.",
+      "params": [
+        { "name": "actions", "type": "Object" },
+        { "name": "displayId", "type": "int" }
+      ],
+      "example": [[{"type": "pointer", "id": "finger1", "parameters": {"pointerType": "touch"}, "actions": [{"type": "pointerMove", "duration": 0, "x": 100, "y": 200}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}], 0]
+    },
+    {
       "name": "dumpWindowHierarchy",
       "category": "uidevice",
       "description": "Helper method used for debugging to dump the current window's layout hierarchy.",

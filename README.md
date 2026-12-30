@@ -490,6 +490,38 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
     starts a fresh chain. Relative coordinates are in [0, 1), so 1 means one
     pixel.
 
+* Multi-touch / W3C actions (requires a new u2.apk)
+
+    `perform_actions` executes W3C WebDriver action sequences, matching the
+    `actions` payload of WebDriverAgent's `POST /actions` endpoint. Each pointer
+    source becomes one finger; coordinates below 1 are resolved as percentages
+    of the target display.
+
+    ```python
+    actions = [{
+        "type": "pointer",
+        "id": "finger1",
+        "parameters": {"pointerType": "touch"},
+        "actions": [
+            {"type": "pointerMove", "duration": 0, "x": 0.4, "y": 0.5},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pause", "duration": 100},
+            {"type": "pointerMove", "duration": 100, "x": 0.3, "y": 0.5},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]
+    d.touch.perform_actions(actions)
+    d.touch.perform_actions({"actions": actions})
+
+    # A two-finger pinch can also be written as one trajectory per finger
+    d.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
+                             [(0.6, 0.5), (0.7, 0.5)]])
+
+    # On a virtual display pass display_id or use the display handle
+    d.perform_actions(actions, display_id=5)
+    d.display(5).touch.perform_actions(actions)
+    ```
+
 Note: click, swipe, drag operations support percentage position values. Example:
 
 `d.long_click(0.5, 0.5)` means long click center of screen.
@@ -575,7 +607,9 @@ Note: click, swipe, drag operations support percentage position values. Example:
     display-scoped call default to that screen. Relative coordinates (0~1) are
     resolved against the target display, not the physical screen. Hierarchy,
     selector, xpath and key events on a secondary display need Android 11
-    (API 30) and a u2.apk with multi-display support.
+    (API 30) and a u2.apk with multi-display support. Multi-touch actions
+    (`d.touch.perform_actions`, W3C `/actions` format) also need a u2.apk with
+    multi-pointer support.
 
     ```python
     # [{'id': 0, 'width': 1080, 'height': 2400},
@@ -588,6 +622,8 @@ Note: click, swipe, drag operations support percentage position values. Example:
     screen = d.display(5)
     screen.click(0.5, 0.5)
     screen.swipe(0.5, 0.8, 0.5, 0.2, duration=0.3)
+    screen.touch.perform_actions([[(0.4, 0.5), (0.3, 0.5)],
+                        [(0.6, 0.5), (0.7, 0.5)]])  # multi-touch on display 5
     xml = screen.dump_hierarchy()
     screen(text="Login").click()
     screen.xpath('//*[@text="Login"]').click()

@@ -212,6 +212,30 @@ public interface AutomatorService {
     boolean injectInputEvent(int action, float x, float y, int metaState, int displayId);
 
     /**
+     * Perform W3C WebDriver pointer actions on the default display.
+     *
+     * <p>The argument follows the {@code actions} array of the W3C WebDriver
+     * actions endpoint (and WebDriverAgent's {@code POST /actions}): each
+     * pointer source has {@code type="pointer"}, an {@code id} and a list of
+     * {@code pointerMove}, {@code pointerDown}, {@code pointerUp} or
+     * {@code pause} items. An object with an {@code actions} key is accepted
+     * as well.</p>
+     *
+     * @param actions W3C actions array or {"actions": [...]} object
+     * @return true if every injected event was accepted
+     */
+    boolean performActions(Object actions);
+
+    /**
+     * Perform W3C WebDriver pointer actions on the specified display.
+     *
+     * @param actions   W3C actions array or {"actions": [...]} object
+     * @param displayId target display ID
+     * @return true if every injected event was accepted
+     */
+    boolean performActions(Object actions, int displayId);
+
+    /**
      * Helper method used for debugging to dump the current window's layout hierarchy.
      *
      * @param compressed use compressed layout hierarchy or not using setCompressedLayoutHeirarchy method. Ignore the parameter in case the API level lt 18.
