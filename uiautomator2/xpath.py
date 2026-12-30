@@ -576,7 +576,7 @@ class DeviceXPathSelector(XPathSelector):
             if not self._fallback:
                 raise
             logger.info("element not found, run fallback")
-            return inject_call(self._fallback, d=self._d)
+            return inject_call(self._fallback, d=self._parent._d)
 
     def click_exists(self, timeout=None) -> bool:
         """return if clicked"""
