@@ -149,6 +149,11 @@ adb push write `/data/local/tmp/u2.apk/u2.apk` and fail with
 `Push not complete, expect pushed ...`. A directory found at the apk path is now
 removed before pushing.
 
+If the device still rejects the push (`adbutils.AdbError: FAIL`), uiautomator2
+removes the target file and retries once. If the default path remains
+unwritable, the connection automatically falls back to
+`/data/local/tmp/u2dir/u2.apk`; an explicit `U2_APK_PATH` is never overridden.
+
 If your device scans `/data/local/tmp` (risk-control software), or if that
 directory is read-only, point uiautomator2 somewhere else with the `U2_APK_PATH`
 environment variable. The whole path is the apk file itself; its parent
@@ -460,14 +465,30 @@ You can find all key code definitions at [Android KeyEvent](https://developer.an
 
 * Touch and drag (Beta)
 
-    This is a lower-level raw interface, feels incomplete but usable. Note: percentages are not supported here.
+    `move(x, y)` sends one MOVE immediately. A scrollable view may ignore a
+    single large jump. For a continuous drag, use `steps` to send evenly
+    spaced events from the last `down` or `move` on the same display.
 
     ```python
-    d.touch.down(10, 10) # Simulate press down
-    time.sleep(.01) # Delay between down and move, control it yourself
-    d.touch.move(15, 15) # Simulate move
-    d.touch.up(10, 10) # Simulate release
+    # Main display, in pixels
+    drag = d.touch.down(360, 900).move(360, 300, steps=12).up(360, 300)
+    if not drag.ok:
+        print("A touch event was rejected")
+
+    # Virtual display, using fractions of its width and height
+    touch = d.display(5).touch  # replace 5 with your display ID
+    touch.down(0.5, 0.8).move(0.5, 0.2, steps=12, interval=0.025).up(0.5, 0.2)
     ```
+
+    `steps` counts MOVE events including the endpoint. It defaults to 1.
+    With multiple steps, call `down` first. The client sleeps for `interval`
+    seconds between events (default 0.02, set to 0 for no delay). Each event
+    also takes one RPC. If an injection returns `False`, the remaining steps
+    stop. The chain's `ok` reports success on the last display used. A
+    rejection persists through `up` until the next `down` on that display,
+    shared across `d.touch` and `d.display(n).touch` handles. Each access
+    starts a fresh chain. Relative coordinates are in [0, 1), so 1 means one
+    pixel.
 
 * Multi-touch / W3C actions (requires a new u2.apk)
 
@@ -574,6 +595,10 @@ Note: click, swipe, drag operations support percentage position values. Example:
     # root_in_active=True: dump only the active window root
     xml = d.dump_hierarchy(root_in_active=True)
     ```
+
+    Windows are listed topmost first. The root node of each window has
+    `window-type` (value of `AccessibilityWindowInfo.TYPE_*`, e.g. 1 application,
+    2 input method, 3 system) and `window-layer` (the larger value is on top).
 
 * Multiple displays (VirtualDisplay)
 

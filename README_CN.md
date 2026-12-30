@@ -144,6 +144,10 @@ d = u2.connect(dev)
 `/data/local/tmp/u2.apk/u2.apk`，并报 `Push not complete, expect pushed ...`。
 现在推送前如果发现该路径是目录，会先删除它。
 
+如果设备仍然拒绝推送（`adbutils.AdbError: FAIL`），uiautomator2 会删除目标文件
+并重试一次；默认路径始终不可写时，本次连接会自动回退到
+`/data/local/tmp/u2dir/u2.apk`。显式设置的 `U2_APK_PATH` 不会被覆盖。
+
 如果设备上的风控软件会扫描 `/data/local/tmp`，或者该目录不可写，可以通过
 环境变量 `U2_APK_PATH` 指定新的 apk 位置。整个值就是 apk 文件本身，父目录
 不存在时会自动创建：
@@ -448,16 +452,29 @@ You can find all key code definitions at [Android KeyEvnet](https://developer.an
     多用于九宫格解锁，提前获取到每个点的相对坐标（这里支持百分比），
     更详细的使用参考这个帖子 [使用u2实现九宫图案解锁](https://testerhome.com/topics/11034)
 
-* Touch and drap (Beta)
+* 单指触控与拖动（Beta）
 
-    这个接口属于比较底层的原始接口，感觉并不完善，不过凑合能用。注：这个地方并不支持百分比
+    `move(x, y)` 默认立即发送一次 MOVE。跨度较大时，可滚动视图可能忽略这次移动。
+    要模拟连续拖动，可以指定 `steps`，从同一屏幕上最近一次 `down` 或 `move`
+    的位置开始，沿直线等距离发送多个 MOVE。
 
     ```python
-    d.touch.down(10, 10) # 模拟按下
-    time.sleep(.01) # down 和 move 之间的延迟，自己控制
-    d.touch.move(15, 15) # 模拟移动
-    d.touch.up(10, 10) # 模拟抬起
+    # 主屏，使用像素坐标
+    drag = d.touch.down(360, 900).move(360, 300, steps=12).up(360, 300)
+    if not drag.ok:
+        print("有触控事件被拒绝")
+
+    # 虚拟屏，使用相对于该屏宽高的坐标
+    touch = d.display(5).touch  # 将 5 换成实际的屏幕 ID
+    touch.down(0.5, 0.8).move(0.5, 0.2, steps=12, interval=0.025).up(0.5, 0.2)
     ```
+
+    `steps` 是包含终点在内的 MOVE 次数，默认为 1。分多步移动前需要先调用 `down`。
+    两次 MOVE 之间会等待 `interval` 秒（默认 0.02，设为 0 可取消等待），
+    每次事件本身还需要一次 RPC。若注入返回 `False`，客户端会停止本次移动的剩余步骤。
+    链的 `ok` 反映最近操作的屏幕是否注入成功。该屏幕的失败状态在 `up` 后保留，
+    直到在同一屏幕上再次 `down`，并在 `d.touch` 和 `d.display(n).touch` 之间共享。
+    每次访问都会创建新链。相对坐标范围为 [0, 1)，1 表示一个像素。
 
 * 多点触控 / W3C actions（需要新版 u2.apk）
 
@@ -564,6 +581,10 @@ Note: click, swipe, drag operations support percentage position values. Example:
     # root_in_active=True: only dump the active window root
     xml = d.dump_hierarchy(root_in_active=True)
     ```
+
+    窗口按从上到下的层级顺序输出，每个窗口的根节点带有 `window-type`
+    （`AccessibilityWindowInfo.TYPE_*` 的值，例如 1 应用，2 输入法，3 系统）和
+    `window-layer` 属性（值越大，窗口越靠上）。
 
 * 多屏 / 虚拟屏（VirtualDisplay）
 

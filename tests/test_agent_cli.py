@@ -170,6 +170,18 @@ def test_hierarchy_to_text_simplifies_xml():
     ])
 
 
+def test_hierarchy_to_text_keeps_children_of_partially_offscreen_window():
+    xml = """<display>
+  <window bounds="[-20,-10][100,50]">
+    <hierarchy>
+      <node class="Button" text="OK" bounds="[0,0][40,20]" />
+    </hierarchy>
+  </window>
+</display>"""
+
+    assert hierarchy_to_text(xml) == 'Button "OK" [0,0,40,20]'
+
+
 def test_server_dump_hierarchy_returns_compact_text():
     device = Mock()
     device.dump_hierarchy.return_value = """<hierarchy>
