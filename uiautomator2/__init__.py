@@ -33,6 +33,11 @@ from uiautomator2.swipe import SwipeExt
 from uiautomator2.utils import deprecated, image_convert, list2cmdline
 from uiautomator2.watcher import WatchContext, Watcher
 
+_TOAST_SHOW_UNSUPPORTED = (
+    "toast.show() was removed in uiautomator2 3.x (see docs/2to3.md): u2.apk "
+    "no longer provides the makeToast RPC. Use d.last_toast to read the last "
+    "toast shown on the device.")
+
 WAIT_FOR_DEVICE_TIMEOUT = int(os.getenv("WAIT_FOR_DEVICE_TIMEOUT", 20))
 # Display IME policy values, mirrors of WindowManager's DISPLAY_IME_POLICY_*:
 # the RPCs pass them through to the platform, so the numbers are part of the
@@ -1909,14 +1914,14 @@ class _DeprecatedMixIn: # pragma: no cover
         """ 显示悬浮窗，提高uiautomator运行的稳定性 """
         print("show_float_window is deprecated, this is not needed anymore")
     
-    @deprecated(reason="use d.toast.show(text, duration) instead")
+    @deprecated(reason="u2.apk no longer supports showing a toast")
     def make_toast(self, text, duration=1.0):
-        """ Show toast
-        Args:
-            text (str): text to show
-            duration (float): seconds of display
+        """ Not supported anymore: u2.apk no longer provides the makeToast RPC.
+
+        Raises:
+            NotImplementedError: always
         """
-        return self.jsonrpc.makeToast(text, duration * 1000)
+        raise NotImplementedError(_TOAST_SHOW_UNSUPPORTED)
     
     @property
     def toast(self):
@@ -1949,7 +1954,12 @@ class _DeprecatedMixIn: # pragma: no cover
                 return obj.jsonrpc.clearLastToast()
 
             def show(self, text, duration=1.0):
-                return obj.jsonrpc.makeToast(text, duration * 1000)
+                """ Not supported anymore: u2.apk no longer provides the makeToast RPC.
+
+                Raises:
+                    NotImplementedError: always
+                """
+                raise NotImplementedError(_TOAST_SHOW_UNSUPPORTED)
 
         return Toast()
     

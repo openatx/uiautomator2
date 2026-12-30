@@ -729,8 +729,7 @@ def test_open_url(d, fake):
 def test_toast(d, fake):
     assert d.last_toast is None
 
-    d.toast.show("Saved", duration=1.0)
-    assert fake.last_rpc("makeToast") == ["Saved", 1000]
+    fake.last_toast = "Saved"
     assert d.last_toast == "Saved"
     assert d.toast.get_message(0) == "Saved"
 
@@ -738,6 +737,14 @@ def test_toast(d, fake):
     assert d.last_toast is None
     assert d.toast.get_message(0) is None
     assert d.toast.get_message(0, default="d") == "d"
+
+
+def test_toast_show_not_supported(d, fake):
+    # u2.apk no longer exposes the makeToast RPC
+    with pytest.raises(NotImplementedError, match="u2.apk no longer"):
+        d.toast.show("x")
+    with pytest.raises(NotImplementedError, match="u2.apk no longer"):
+        d.make_toast("x")
 
 
 def test_clipboard(d, fake):
