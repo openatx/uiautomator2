@@ -76,3 +76,22 @@ def test_xpath_regex_shorthand_preserves_pattern(pattern, matching, nonmatching,
 @pytest.mark.parametrize("value", ["", "'", '"', "'\"'", "a''\"b", "\t\r\n"])
 def test_string_quote_roundtrip(value):
     assert etree.Element("root").xpath(string_quote(value)) == value
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("\U0001F468\u200D\U0001F469\u200D\U0001F467 Family", id="zwj-emoji"),
+    pytest.param("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", id="persian-zwnj"),
+    pytest.param("\u200E+1 555 0100", id="left-to-right-mark"),
+])
+@pytest.mark.parametrize("template", [
+    "{}", "%{}%", "{}%", "%{}", "^{}$", "//*[@text='{}']", "//hierarchy/*[contains(@text, '{}')]",
+])
+def test_xpath_matches_text_with_invisible_chars(text, template):
+    root = etree.Element("hierarchy")
+    for index, value in enumerate(["other", text]):
+        etree.SubElement(root, "node", {
+            "class": "android.widget.TextView", "index": str(index), "text": value})
+    source = PageSource(etree.tostring(root, encoding="unicode"))
+    # "+" is a regex operator
+    value = text.replace("+", "[+]") if template.startswith("^") else text
+    assert [el.attrib["index"] for el in XPath(template.format(value)).all(source)] == ["1"]

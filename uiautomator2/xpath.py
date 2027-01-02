@@ -31,6 +31,13 @@ class XPathError(Exception):
     """basic error for xpath plugin"""
 
 
+# Zero-width characters, direction marks and BOM. They are not visible on the screen.
+_INVISIBLE_CHARS_RE = re.compile(r'[\u200B-\u200F\uFEFF]')
+
+
+def remove_invisible_chars(s: str) -> str:
+    return _INVISIBLE_CHARS_RE.sub('', s)
+
 
 def safe_xmlstr(s: str) -> str:
     # https://www.w3.org/TR/xml/#NT-NameStartChar
@@ -83,6 +90,8 @@ def convert_to_camel_case(s: str) -> str:
 def strict_xpath(xpath: str) -> str:
     """make xpath to be computer recognized xpath"""
     orig_xpath = xpath
+    # PageSource drops these characters, an xpath that keeps them can never match
+    xpath = remove_invisible_chars(xpath)
 
     if xpath.lstrip("(").startswith("/"):
         pass
@@ -147,9 +156,7 @@ class XPath(str):
 
 class PageSource:
     def __init__(self, xml_content: str):
-        # Remove Left-to-Right Mark, BLM, Zero-Width Space, BOM etc Invisible chars
-        clean_xml_content = re.sub(r'[\u200B-\u200F\uFEFF]', '', xml_content)
-        self._xml_content = clean_xml_content
+        self._xml_content = remove_invisible_chars(xml_content)
     
     @staticmethod
     def parse(data: Union[str, "PageSource"]) -> "PageSource":
